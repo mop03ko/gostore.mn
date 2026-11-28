@@ -866,6 +866,7 @@ window.supplierBrandHref=()=>'/official-stores';
   const seconds = () => Math.floor(Date.now() / 1000);
   const fresh = (at, now) => Number.isInteger(at) && at > now - days && at <= now + 300;
   const storageKey = owner => 'gostore-home-history-v1:' + (owner || 'guest');
+  const recommendationHistoryKey = 'gostore-recommendation-history-v1';
 
   function mergeHistory(sources, now = seconds()) {
     const seen = {}, opened = {};
@@ -905,11 +906,10 @@ window.supplierBrandHref=()=>'/official-stores';
     return { products: products.slice(offset,offset+batchSize), page, more: products.length > offset+batchSize };
   }
 
-  function createHistory(owner, io) {
+  function createHistory(owner, io, key = storageKey(owner)) {
     let history = mergeHistory([]), remote = mergeHistory([]), started, timer, syncing = false, changed = false, enabled = false;
     let preferenceRevision = 0;
     let writes = Promise.resolve();
-    const key = storageKey(owner);
     const save = () => {
       const value = JSON.stringify(history);
       writes = writes.then(() => io.write(key,value)).catch(() => {});
@@ -991,7 +991,27 @@ window.supplierBrandHref=()=>'/official-stores';
     return { load, mark, flush, setSync, syncEnabled: () => enabled, current: () => history };
   }
 
-  const core = { createHistory, mergeHistory, orderProducts, pageProducts };
+  async function nextUnseenRecommendations(fetchPage, page, recent, displayed, cancelled) {
+    let more = true;
+    // Limit each load when successive pages contain only items already on screen or seen earlier.
+    for (let attempt = 0; more && attempt < 3; attempt++) {
+      const result = await fetchPage(page++);
+      if (cancelled()) return null;
+      more = result.more === true;
+      const seen = recent(), now = seconds();
+      const products = (result.products || []).filter(product => {
+        const price = product?.mnt ?? product?.approx_mnt;
+        const id = product?.id;
+        if (!validId(id) || displayed.has(id) || fresh(seen[id], now) || product.sellable === false || !(price > 0)) return false;
+        displayed.add(id);
+        return true;
+      });
+      if (products.length) return { products, page, more };
+    }
+    return { products: [], page, more };
+  }
+
+  const core = { createHistory, mergeHistory, orderProducts, pageProducts, recommendationHistoryKey, nextUnseenRecommendations };
   if (typeof module === 'object' && module.exports) module.exports = core;
   else globalThis.homeFeedCore = core;
 })();
@@ -1215,7 +1235,9 @@ function renderSupplierCards(items,append=false,grid=$('#supplier-grid')){
     const offer=Object.hasOwn(p,'card_discount')?p.card_discount:p.offers?.discount&&{...p.offers.discount,expires:p.offers.expires};
     const discount=!soldOut?supplierCardDiscount(p,Number(priced?p.mnt:approx),offer):null;
     const badge=!soldOut?supplierDiscountBadge(p,Number(priced?p.mnt:approx),discount):'';
-    return `<article class="supplier-card"${(homeDeals||grid.id==='new-year-deals-grid')&&/^tb-[0-9]{5,20}$/.test(p.id)?` data-home-product="${p.id}"`:''}>${badge}${!badge&&sold!==null&&sold>=1000?'<span class="supplier-hot">HOT</span>':''}
+    const cardId=/^tb-[0-9]{5,20}$/.test(p.id)?p.id:'';
+    const tracking=cardId&&(grid.id==='pd-recommend-grid'?` data-recommendation-id="${cardId}"`:(homeDeals||grid.id==='new-year-deals-grid')?` data-home-product="${cardId}"`:'');
+    return `<article class="supplier-card"${tracking}>${badge}${!badge&&sold!==null&&sold>=1000?'<span class="supplier-hot">HOT</span>':''}
       <a class="supplier-photo" href="${productHref}">${/^https:\/\//i.test(p.image||'')?`<img ${supplierImageAttrs(p.image,400)} alt="${esc(p.name)}" loading="${!append&&index<4?'eager':'lazy'}" width="400" height="400" referrerpolicy="no-referrer">`:'Зураггүй'}</a>
       <button class="favorite-button ${saved.has(p.id)?'saved':''}" data-supplier-favorite="${p.id}" aria-label="${esc(p.name)} — хадгалах" aria-pressed="${saved.has(p.id)}">${icon('heart')}</button>
       <button class="favorite-button compare-button" data-compare-toggle="${p.id}" data-name="${esc(p.name)}" data-image="${esc(p.image||'')}" aria-label="${esc(p.name)} — харьцуулах" title="Харьцуулах">${icon('compare')}</button>
@@ -2410,25 +2432,46 @@ window.mountProductReviews=(root,product)=>{
     const grid=section.querySelector('#pd-recommend-grid');
     const status=section.querySelector('[data-recommend-status]');
     const next=section.querySelector('[data-recommend-next]');
-    const seen=new Set([p.id]);
+    const core=window.homeFeedCore,key=core.recommendationHistoryKey;
+    const saved=()=>{try{return JSON.parse(localStorage.getItem(key)||'{}');}catch{return {};}};
+    const history=core.createHistory('',{
+      read:()=>JSON.stringify(saved()),
+      write:(_,data)=>localStorage.setItem(key,JSON.stringify(core.mergeHistory([saved(),JSON.parse(data)]))),
+      isCurrent:()=>true,
+    },key);
+    history.mark([p]);
+    const displayed=new Set([p.id]);
+    const impressions=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+      const visible=entries.filter(entry=>entry.target.isConnected&&entry.isIntersecting&&entry.intersectionRatio>=.5&&!document.hidden);
+      history.mark(visible.map(entry=>({id:entry.target.dataset.recommendationId})));
+      for(const entry of visible)impressions.unobserve(entry.target);
+    },{threshold:.5}):null;
+    grid.addEventListener('click',event=>{
+      const card=event.target.closest('a')?.closest('[data-recommendation-id]');
+      if(card)history.mark([{id:card.dataset.recommendationId}]);
+    });
     const form=root.querySelector('#pd-options');
     const selected=()=>p.dress_similarity?(form.querySelector('[name=variant]:checked')?.value||''):'';
-    let sku=selected(),version=0,page=1,loading=false,more=true,failed=false;
+    let sku=selected(),version=0,page=1,loading=false,more=true,failed=false,paused=false;
     async function load(){
       if(loading||!more||!section.isConnected)return;
-      const request=version;
+      const request=version,activeSku=sku;
+      const cancelled=()=>request!==version||!section.isConnected;
       loading=true;failed=false;next.disabled=true;status.textContent='Ачаалж байна…';
       try{
-        const result=await supplierApi('supplier-recommend',{id:p.id,page,...(sku?{sku}:{})});
-        if(request!==version||!section.isConnected)return;
-        const items=(result.products||[]).filter(item=>{
-          const price=item.mnt??item.approx_mnt;
-          if(!item.id||seen.has(item.id)||item.sellable===false||!(price>0))return false;
-          seen.add(item.id);return true;
-        });
+        await history.load();
+        if(cancelled())return;
+        const result=await core.nextUnseenRecommendations(async number=>{
+          const response=await supplierApi('supplier-recommend',{id:p.id,page:number,...(activeSku?{sku:activeSku}:{})});
+          return {...response,products:(response.products||[]).filter(item=>!window.productPolicyBlocked(item))};
+        },page,()=>core.mergeHistory([history.current(),saved()]).seen,displayed,cancelled);
+        if(!result||cancelled())return;
+        const items=result.products,start=grid.children.length;
         renderSupplierCards(items,true,grid);
-        page++;more=result.more===true;
-        status.textContent=more?'':seen.size>1?'Бүх санал болгох барааг үзлээ.':'Санал болгох бараа одоогоор алга байна.';
+        for(let i=start;i<grid.children.length;i++)impressions?.observe(grid.children[i]);
+        page=result.page;more=result.more;paused=!items.length&&more;
+        status.textContent=more?'':'Одоогоор шинэ ижил төстэй бараа алга.';
+        next.textContent=paused?'Шинэ санал хайх':'Дараагийн бараа';
         next.hidden=!more;
       }catch{
         if(request!==version)return;
@@ -2437,8 +2480,7 @@ window.mountProductReviews=(root,product)=>{
       }finally{
         if(request===version){
           loading=false;next.disabled=false;
-          if(!failed&&more){
-            next.textContent='Дараагийн бараа';
+          if(!failed&&!paused&&more){
             watch?.unobserve(next);watch?.observe(next);
           }
         }
@@ -2447,17 +2489,22 @@ window.mountProductReviews=(root,product)=>{
     next.onclick=load;
     const watch=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
       if(!section.isConnected){watch.disconnect();return;}
-      if(!failed&&entries.some(entry=>entry.isIntersecting))void load();
+      if(!failed&&!paused&&entries.some(entry=>entry.isIntersecting))void load();
     },{rootMargin:'0px 0px 800px 0px'}):null;
     if(p.dress_similarity)form.addEventListener('change',event=>{
       if(event.target.name!=='variant'||selected()===sku)return;
-      sku=selected();version++;page=1;more=true;loading=false;failed=false;
-      seen.clear();seen.add(p.id);grid.replaceChildren();status.textContent='';
+      sku=selected();version++;page=1;more=true;loading=false;failed=false;paused=false;
+      displayed.clear();displayed.add(p.id);impressions?.disconnect();grid.replaceChildren();status.textContent='';
       next.hidden=false;next.disabled=false;next.textContent='Дараагийн бараа';
       if(watch){watch.unobserve(next);watch.observe(next);}else void load();
     });
     if(watch)watch.observe(next);else void load();
-    window.addEventListener('pagehide',()=>watch?.disconnect(),{once:true});
+    window.addEventListener('pagehide',()=>{watch?.disconnect();impressions?.disconnect();});
+    window.addEventListener('pageshow',event=>{
+      if(!event.persisted||!section.isConnected)return;
+      for(const card of grid.children)if(!history.current().seen[card.dataset.recommendationId])impressions?.observe(card);
+      if(more)watch?.observe(next);
+    });
   }
   function mediaInfo(p){
     return (p.videos?.length?'<div class="pd-videos">'+p.videos.map(v=>'<video controls playsinline preload="none"'+(v.poster?' poster="'+esc(v.poster)+'"':'')+' src="'+esc(v.url)+'" aria-label="Барааны танилцуулга видео"></video>').join('')+'</div>':'')+(p.description_images?.length?'<details class="pd-description-photos"><summary>Нийлүүлэгчийн дэлгэрэнгүй зураг ('+p.description_images.length+')</summary><div>'+p.description_images.map((src,i)=>'<img data-description-src="'+esc(src)+'" alt="Барааны тайлбар · '+(i+1)+'" loading="lazy" referrerpolicy="no-referrer">').join('')+'</div></details>':'');

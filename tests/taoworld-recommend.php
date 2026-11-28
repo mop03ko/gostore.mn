@@ -24,6 +24,12 @@ check(count($r2['products'])===24&&$r2['products'][0]['id']==='tb-810000000024'&
 check(count($r3['products'])===12&&!$r3['more'],'Short final page stops scrolling');
 check(!array_intersect($ids,array_column($r2['products'],'id')),'Sequential pages must not repeat products');
 check(count($calls)===$before,'All cached scroll pages must avoid provider work');
+// A full raw window can have no eligible results, even when the next window has matches.
+foreach(array_chunk(array_merge(array_map(fn($p)=>array_replace($p,['category_id'=>'unrelated']),array_slice($rows,0,24)),array_slice($rows,24)),20) as $n=>$part){
+    supplier_snapshot_write($searchFile($category,$n+1),['time'=>time()-30,'data'=>['data'=>$part]]);
+}
+$emptyPage=supplier_recommend($current);
+check($emptyPage['products']===[]&&$emptyPage['more']&&count(supplier_recommend($current,2)['products'])===24,'An empty filtered window must not hide later related results');
 check(tw_catalog_recommend_query($seed)===$category,'Prefer leaf category over title');
 check(tw_catalog_recommend_query(['category_path'=>'家居-&gt;收纳-&gt;收纳盒'])===$category,'Use leaf of encoded category path');
 check(tw_catalog_recommend_query(['category_name'=>'null','title'=>'Leather ankle boots'])==='短靴','Missing taxonomy can use the concrete product type');

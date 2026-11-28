@@ -62,25 +62,46 @@
     const grid=section.querySelector('#pd-recommend-grid');
     const status=section.querySelector('[data-recommend-status]');
     const next=section.querySelector('[data-recommend-next]');
-    const seen=new Set([p.id]);
+    const core=window.homeFeedCore,key=core.recommendationHistoryKey;
+    const saved=()=>{try{return JSON.parse(localStorage.getItem(key)||'{}');}catch{return {};}};
+    const history=core.createHistory('',{
+      read:()=>JSON.stringify(saved()),
+      write:(_,data)=>localStorage.setItem(key,JSON.stringify(core.mergeHistory([saved(),JSON.parse(data)]))),
+      isCurrent:()=>true,
+    },key);
+    history.mark([p]);
+    const displayed=new Set([p.id]);
+    const impressions=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+      const visible=entries.filter(entry=>entry.target.isConnected&&entry.isIntersecting&&entry.intersectionRatio>=.5&&!document.hidden);
+      history.mark(visible.map(entry=>({id:entry.target.dataset.recommendationId})));
+      for(const entry of visible)impressions.unobserve(entry.target);
+    },{threshold:.5}):null;
+    grid.addEventListener('click',event=>{
+      const card=event.target.closest('a')?.closest('[data-recommendation-id]');
+      if(card)history.mark([{id:card.dataset.recommendationId}]);
+    });
     const form=root.querySelector('#pd-options');
     const selected=()=>p.dress_similarity?(form.querySelector('[name=variant]:checked')?.value||''):'';
-    let sku=selected(),version=0,page=1,loading=false,more=true,failed=false;
+    let sku=selected(),version=0,page=1,loading=false,more=true,failed=false,paused=false;
     async function load(){
       if(loading||!more||!section.isConnected)return;
-      const request=version;
+      const request=version,activeSku=sku;
+      const cancelled=()=>request!==version||!section.isConnected;
       loading=true;failed=false;next.disabled=true;status.textContent='Ачаалж байна…';
       try{
-        const result=await supplierApi('supplier-recommend',{id:p.id,page,...(sku?{sku}:{})});
-        if(request!==version||!section.isConnected)return;
-        const items=(result.products||[]).filter(item=>{
-          const price=item.mnt??item.approx_mnt;
-          if(!item.id||seen.has(item.id)||item.sellable===false||!(price>0))return false;
-          seen.add(item.id);return true;
-        });
+        await history.load();
+        if(cancelled())return;
+        const result=await core.nextUnseenRecommendations(async number=>{
+          const response=await supplierApi('supplier-recommend',{id:p.id,page:number,...(activeSku?{sku:activeSku}:{})});
+          return {...response,products:(response.products||[]).filter(item=>!window.productPolicyBlocked(item))};
+        },page,()=>core.mergeHistory([history.current(),saved()]).seen,displayed,cancelled);
+        if(!result||cancelled())return;
+        const items=result.products,start=grid.children.length;
         renderSupplierCards(items,true,grid);
-        page++;more=result.more===true;
-        status.textContent=more?'':seen.size>1?'Бүх санал болгох барааг үзлээ.':'Санал болгох бараа одоогоор алга байна.';
+        for(let i=start;i<grid.children.length;i++)impressions?.observe(grid.children[i]);
+        page=result.page;more=result.more;paused=!items.length&&more;
+        status.textContent=more?'':'Одоогоор шинэ ижил төстэй бараа алга.';
+        next.textContent=paused?'Шинэ санал хайх':'Дараагийн бараа';
         next.hidden=!more;
       }catch{
         if(request!==version)return;
@@ -89,8 +110,7 @@
       }finally{
         if(request===version){
           loading=false;next.disabled=false;
-          if(!failed&&more){
-            next.textContent='Дараагийн бараа';
+          if(!failed&&!paused&&more){
             watch?.unobserve(next);watch?.observe(next);
           }
         }
@@ -99,17 +119,22 @@
     next.onclick=load;
     const watch=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
       if(!section.isConnected){watch.disconnect();return;}
-      if(!failed&&entries.some(entry=>entry.isIntersecting))void load();
+      if(!failed&&!paused&&entries.some(entry=>entry.isIntersecting))void load();
     },{rootMargin:'0px 0px 800px 0px'}):null;
     if(p.dress_similarity)form.addEventListener('change',event=>{
       if(event.target.name!=='variant'||selected()===sku)return;
-      sku=selected();version++;page=1;more=true;loading=false;failed=false;
-      seen.clear();seen.add(p.id);grid.replaceChildren();status.textContent='';
+      sku=selected();version++;page=1;more=true;loading=false;failed=false;paused=false;
+      displayed.clear();displayed.add(p.id);impressions?.disconnect();grid.replaceChildren();status.textContent='';
       next.hidden=false;next.disabled=false;next.textContent='Дараагийн бараа';
       if(watch){watch.unobserve(next);watch.observe(next);}else void load();
     });
     if(watch)watch.observe(next);else void load();
-    window.addEventListener('pagehide',()=>watch?.disconnect(),{once:true});
+    window.addEventListener('pagehide',()=>{watch?.disconnect();impressions?.disconnect();});
+    window.addEventListener('pageshow',event=>{
+      if(!event.persisted||!section.isConnected)return;
+      for(const card of grid.children)if(!history.current().seen[card.dataset.recommendationId])impressions?.observe(card);
+      if(more)watch?.observe(next);
+    });
   }
   function mediaInfo(p){
     return (p.videos?.length?'<div class="pd-videos">'+p.videos.map(v=>'<video controls playsinline preload="none"'+(v.poster?' poster="'+esc(v.poster)+'"':'')+' src="'+esc(v.url)+'" aria-label="Барааны танилцуулга видео"></video>').join('')+'</div>':'')+(p.description_images?.length?'<details class="pd-description-photos"><summary>Нийлүүлэгчийн дэлгэрэнгүй зураг ('+p.description_images.length+')</summary><div>'+p.description_images.map((src,i)=>'<img data-description-src="'+esc(src)+'" alt="Барааны тайлбар · '+(i+1)+'" loading="lazy" referrerpolicy="no-referrer">').join('')+'</div></details>':'');

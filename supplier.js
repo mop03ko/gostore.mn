@@ -102,7 +102,9 @@ function renderSupplierCards(items,append=false,grid=$('#supplier-grid')){
     const offer=Object.hasOwn(p,'card_discount')?p.card_discount:p.offers?.discount&&{...p.offers.discount,expires:p.offers.expires};
     const discount=!soldOut?supplierCardDiscount(p,Number(priced?p.mnt:approx),offer):null;
     const badge=!soldOut?supplierDiscountBadge(p,Number(priced?p.mnt:approx),discount):'';
-    return `<article class="supplier-card"${(homeDeals||grid.id==='new-year-deals-grid')&&/^tb-[0-9]{5,20}$/.test(p.id)?` data-home-product="${p.id}"`:''}>${badge}${!badge&&sold!==null&&sold>=1000?'<span class="supplier-hot">HOT</span>':''}
+    const cardId=/^tb-[0-9]{5,20}$/.test(p.id)?p.id:'';
+    const tracking=cardId&&(grid.id==='pd-recommend-grid'?` data-recommendation-id="${cardId}"`:(homeDeals||grid.id==='new-year-deals-grid')?` data-home-product="${cardId}"`:'');
+    return `<article class="supplier-card"${tracking}>${badge}${!badge&&sold!==null&&sold>=1000?'<span class="supplier-hot">HOT</span>':''}
       <a class="supplier-photo" href="${productHref}">${/^https:\/\//i.test(p.image||'')?`<img ${supplierImageAttrs(p.image,400)} alt="${esc(p.name)}" loading="${!append&&index<4?'eager':'lazy'}" width="400" height="400" referrerpolicy="no-referrer">`:'Зураггүй'}</a>
       <button class="favorite-button ${saved.has(p.id)?'saved':''}" data-supplier-favorite="${p.id}" aria-label="${esc(p.name)} — хадгалах" aria-pressed="${saved.has(p.id)}">${icon('heart')}</button>
       <button class="favorite-button compare-button" data-compare-toggle="${p.id}" data-name="${esc(p.name)}" data-image="${esc(p.image||'')}" aria-label="${esc(p.name)} — харьцуулах" title="Харьцуулах">${icon('compare')}</button>

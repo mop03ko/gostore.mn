@@ -336,7 +336,6 @@ function tw_catalog_recommend(string $id,int $limit=24,int $page=1,string $sku='
         $price=$p['mnt']??$p['approx_mnt']??null;
         return ($p['sellable']??true)&&is_numeric($price)&&$price>0;
     }));
-    $more=$more&&$products!==[];
     if($page===1){
         require_once __DIR__.'/catalog-card-prices.php';
         catalog_queue_card_prices(array_slice($products,0,6));

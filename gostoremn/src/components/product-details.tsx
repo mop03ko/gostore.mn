@@ -2,11 +2,13 @@ import { useCompactAndroid } from "@/hooks/use-compact-android";
 import { ProductReviews } from "./product-reviews";
 import { ProductDiscountBadge, ProductOffers } from "./product-offers";
 import { usePalette, type Palette } from "@/lib/palette";
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentRef } from "react";
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { catalog } from "@/lib/api";
+import { recommendationHistory } from "@/lib/home-feed";
+import { nextUnseenRecommendations } from "@/lib/home-feed-core";
 import type { Product, Variant } from "@/lib/types";
 import { Icon } from "./shop-ui";
 import { Busy, Button, Card, Copy, ErrorBox, money } from "./ui";
@@ -16,48 +18,51 @@ const tabs = [
   { id: "details", label: "Үзүүлэлт" }, { id: "recommend", label: "Санал болгох" },
 ] as const;
 type Section = typeof tabs[number]["id"];
+type OnViewableProducts = NonNullable<ComponentProps<typeof FlatList<Product>>["onViewableItemsChanged"]>;
+const recommendationViewability = { itemVisiblePercentThreshold: 50 };
 
 function useRecommendations(id: string, sku = "") {
   const key = `${id}:${sku}`;
-  const [feed, setFeed] = useState({ key: "", items: [] as Product[], loading: true, error: "", more: true });
-  const state = useRef({ key: "", page: 1, loading: false, more: true, failed: false, controller: new AbortController(), seen: new Set([id]) });
-  const load = useCallback(async (retry = false) => {
+  const [feed, setFeed] = useState({ key: "", items: [] as Product[], loading: true, error: "", more: true, paused: false });
+  const state = useRef({ key: "", page: 1, loading: false, more: true, failed: false, paused: false, controller: new AbortController(), displayed: new Set([id]) });
+  const load = useCallback(async (manual = false) => {
     const current = state.current;
-    if (current.key !== key || current.loading || !current.more || current.controller.signal.aborted || (current.failed && !retry)) return;
+    const cancelled = () => current.controller.signal.aborted;
+    if (current.key !== key || current.loading || !current.more || cancelled() || (!manual && (current.failed || current.paused))) return;
     current.loading = true;
     current.failed = false;
-    setFeed(previous => ({ key, items: previous.key === key ? previous.items : [], loading: true, error: "", more: current.more }));
+    setFeed(previous => ({ key, items: previous.key === key ? previous.items : [], loading: true, error: "", more: current.more, paused: current.paused }));
     try {
-      const result = await catalog<{ products: Product[]; more?: boolean }>("supplier-recommend", { id, page: current.page, ...(sku ? { sku } : {}) }, current.controller.signal);
-      if (current.controller.signal.aborted) return;
-      const next = result.products.filter(product => {
-        const price = product.mnt ?? product.approx_mnt;
-        if (!product.id || current.seen.has(product.id) || product.sellable === false || !(price && price > 0)) return false;
-        current.seen.add(product.id);
-        return true;
-      });
-      current.page++;
-      current.more = result.more === true;
-      setFeed(previous => previous.key === key ? { ...previous, items: [...previous.items, ...next], more: current.more } : previous);
+      await recommendationHistory.load();
+      if (cancelled()) return;
+      const result = await nextUnseenRecommendations(page =>
+        catalog<{ products: Product[]; more?: boolean }>("supplier-recommend", { id, page, ...(sku ? { sku } : {}) }, current.controller.signal),
+        current.page, () => recommendationHistory.current().seen, current.displayed, cancelled);
+      if (!result || cancelled()) return;
+      const { products, page, more } = result;
+      current.page = page;
+      current.more = more;
+      current.paused = !products.length && more;
+      setFeed(previous => previous.key === key ? { ...previous, items: [...previous.items, ...products], more, paused: current.paused } : previous);
     } catch (reason) {
-      if (!current.controller.signal.aborted) {
+      if (!cancelled()) {
         current.failed = true;
         const error = reason instanceof Error ? reason.message : "Бараа ачаалж чадсангүй.";
         setFeed(previous => previous.key === key ? { ...previous, error } : previous);
       }
     } finally {
       current.loading = false;
-      if (!current.controller.signal.aborted) setFeed(previous => previous.key === key ? { ...previous, loading: false } : previous);
+      if (!cancelled()) setFeed(previous => previous.key === key ? { ...previous, loading: false } : previous);
     }
   }, [id, key, sku]);
   useEffect(() => {
     // Isolate canceled requests when React replays effects during development.
-    state.current = { key, page: 1, loading: false, more: true, failed: false, controller: new AbortController(), seen: new Set([id]) };
+    state.current = { key, page: 1, loading: false, more: true, failed: false, paused: false, controller: new AbortController(), displayed: new Set([id]) };
     void load();
     const current = state.current;
     return () => current.controller.abort();
   }, [id, key, load]);
-  return feed.key === key ? { ...feed, load } : { items: [], loading: true, error: "", more: true, load };
+  return feed.key === key ? { ...feed, load } : { items: [], loading: true, error: "", more: true, paused: false, load };
 }
 
 export function ProductDetails({ product, variant, rate, onChoose }: { product: Product; variant?: Variant; rate: number; onChoose: () => void }) {
@@ -67,6 +72,16 @@ export function ProductDetails({ product, variant, rate, onChoose }: { product: 
   const scroll = useRef<ComponentRef<typeof FlatList<Product>>>(null), positions = useRef<Partial<Record<Section, number>>>({ overview: 0 });
   const [active, setActive] = useState<Section>("overview"), [expanded, setExpanded] = useState(false), [fullName, setFullName] = useState(false);
   const recommendations = useRecommendations(product.id, product.dress_similarity ? variant?.id : undefined);
+  const focused = useRef(false);
+  const currentId = product.id;
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    recommendationHistory.mark([{ id: currentId }]);
+    return () => { focused.current = false; };
+  }, [currentId]));
+  const markVisible = useCallback<OnViewableProducts>(({ changed }) => {
+    if (focused.current) recommendationHistory.mark(changed.filter(item => item.isViewable).map(item => item.item));
+  }, []);
   const [imageIndex, setImageIndex] = useState(0);
   const width = Math.min(useWindowDimensions().width, 820);
   const images = [...new Set([product.image, ...(product.images || [])])].filter(Boolean).slice(0, 12);
@@ -89,10 +104,14 @@ export function ProductDetails({ product, variant, rate, onChoose }: { product: 
     <FlatList ref={scroll} testID="product-content"
       data={recommendations.items} numColumns={2} keyExtractor={item => item.id}
       initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7}
+      viewabilityConfig={recommendationViewability} onViewableItemsChanged={markVisible}
       onEndReached={() => { void recommendations.load(); }} onEndReachedThreshold={0.7}
       columnWrapperStyle={{ paddingHorizontal: 10, gap: 8 }}
       renderItem={({ item: p }) => <Pressable testID="recommendation-card" accessibilityRole="button" accessibilityLabel={p.name}
-        onPress={() => router.push({ pathname: "/product/[id]", params: { id: p.id } })} style={styles.product}>
+        onPress={() => {
+          recommendationHistory.mark([p]);
+          router.push({ pathname: "/product/[id]", params: { id: p.id } });
+        }} style={styles.product}>
         <Image source={p.image || undefined} recyclingKey={p.id} contentFit="cover" style={{ width: "100%", aspectRatio: 1 }} />
         <ProductDiscountBadge product={p} amount={p.mnt || p.approx_mnt} />
         <View style={{ padding: 10, gap: 6 }}>
@@ -104,8 +123,8 @@ export function ProductDetails({ product, variant, rate, onChoose }: { product: 
       ListFooterComponent={<View testID="recommendation-status" style={{ padding: 16, gap: 12 }}>
         {recommendations.loading && <Busy />}
         {!!recommendations.error && <ErrorBox message={recommendations.error} retry={() => { void recommendations.load(true); }} />}
-        {!recommendations.loading && !recommendations.error && recommendations.more && <Button title="Дараагийн бараа" secondary onPress={() => { void recommendations.load(); }} />}
-        {!recommendations.loading && !recommendations.error && !recommendations.more && <Copy>{recommendations.items.length ? "Бүх санал болгох барааг үзлээ." : "Санал болгох бараа одоогоор алга байна."}</Copy>}
+        {!recommendations.loading && !recommendations.error && recommendations.more && <Button title={recommendations.paused ? "Шинэ санал хайх" : "Дараагийн бараа"} secondary onPress={() => { void recommendations.load(true); }} />}
+        {!recommendations.loading && !recommendations.error && !recommendations.more && <Copy>Одоогоор шинэ ижил төстэй бараа алга.</Copy>}
         <Text style={styles.muted}>Үнэ, үлдэгдлийг захиалга үүсгэхэд дахин шалгана.</Text>
       </View>} scrollEventThrottle={80} contentInsetAdjustmentBehavior="never"
       onScroll={e => {

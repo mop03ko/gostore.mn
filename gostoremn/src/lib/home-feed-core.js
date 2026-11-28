@@ -6,6 +6,7 @@
   const seconds = () => Math.floor(Date.now() / 1000);
   const fresh = (at, now) => Number.isInteger(at) && at > now - days && at <= now + 300;
   const storageKey = owner => 'gostore-home-history-v1:' + (owner || 'guest');
+  const recommendationHistoryKey = 'gostore-recommendation-history-v1';
 
   function mergeHistory(sources, now = seconds()) {
     const seen = {}, opened = {};
@@ -45,11 +46,10 @@
     return { products: products.slice(offset,offset+batchSize), page, more: products.length > offset+batchSize };
   }
 
-  function createHistory(owner, io) {
+  function createHistory(owner, io, key = storageKey(owner)) {
     let history = mergeHistory([]), remote = mergeHistory([]), started, timer, syncing = false, changed = false, enabled = false;
     let preferenceRevision = 0;
     let writes = Promise.resolve();
-    const key = storageKey(owner);
     const save = () => {
       const value = JSON.stringify(history);
       writes = writes.then(() => io.write(key,value)).catch(() => {});
@@ -131,7 +131,27 @@
     return { load, mark, flush, setSync, syncEnabled: () => enabled, current: () => history };
   }
 
-  const core = { createHistory, mergeHistory, orderProducts, pageProducts };
+  async function nextUnseenRecommendations(fetchPage, page, recent, displayed, cancelled) {
+    let more = true;
+    // Limit each load when successive pages contain only items already on screen or seen earlier.
+    for (let attempt = 0; more && attempt < 3; attempt++) {
+      const result = await fetchPage(page++);
+      if (cancelled()) return null;
+      more = result.more === true;
+      const seen = recent(), now = seconds();
+      const products = (result.products || []).filter(product => {
+        const price = product?.mnt ?? product?.approx_mnt;
+        const id = product?.id;
+        if (!validId(id) || displayed.has(id) || fresh(seen[id], now) || product.sellable === false || !(price > 0)) return false;
+        displayed.add(id);
+        return true;
+      });
+      if (products.length) return { products, page, more };
+    }
+    return { products: [], page, more };
+  }
+
+  const core = { createHistory, mergeHistory, orderProducts, pageProducts, recommendationHistoryKey, nextUnseenRecommendations };
   if (typeof module === 'object' && module.exports) module.exports = core;
   else globalThis.homeFeedCore = core;
 })();

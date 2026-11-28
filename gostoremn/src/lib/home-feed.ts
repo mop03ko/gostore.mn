@@ -1,10 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api, catalog } from "./api";
-import { createHistory, pageProducts, type HomeHistory } from "./home-feed-core";
+import { createHistory, pageProducts, recommendationHistoryKey, type HomeHistory } from "./home-feed-core";
 import { mixHomeDeals } from "./home-deal-mix";
 import type { Product } from "./types";
 
 export type HomeResults = { products: Product[]; more: boolean; scope?: string; revalidate?: boolean; stale?: boolean };
+
+export const recommendationHistory = createHistory("", {
+  read: key => AsyncStorage.getItem(key),
+  write: (key, data) => AsyncStorage.setItem(key, data),
+  isCurrent: () => true,
+}, recommendationHistoryKey);
 
 export function createHomeVisit(owner: string) {
   let active = false;
