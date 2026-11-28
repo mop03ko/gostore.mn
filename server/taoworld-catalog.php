@@ -4,6 +4,7 @@ require_once __DIR__.'/taoworld-auth.php';
 require_once __DIR__.'/taoworld-brands.php';
 require_once __DIR__.'/official-stores.php';
 require_once __DIR__.'/taoworld-home.php';
+require_once __DIR__.'/taoworld-recommend.php';
 if(!function_exists('taoworld_http'))require_once __DIR__.'/taoworld-http.php';
 const TW_CATALOG_SEARCH_TTL = 1800;
 const TW_CATALOG_SEARCH_MAX_AGE = 3600;
@@ -290,24 +291,6 @@ function tw_catalog_home_order(?int $now=null): array {
     $k=tw_catalog_home_keywords();$offset=intdiv(($now??time())+8*3600,86400)*6%count($k);
     return array_merge(array_slice($k,$offset),array_slice($k,0,$offset));
 }
-// Recommendations use the viewed product's leaf category, never the mixed home feed.
-function tw_catalog_recommend_query(array $product): string {
-    $valid=static function($value): string {
-        if(!is_string($value))return '';
-        $value=trim(supplier_text($value,100));
-        return in_array(mb_strtolower($value),['','null','other','others','其他','其它'],true)?'':$value;
-    };
-    $category=$valid($product['category_name']??null);
-    if($category!=='')return $category;
-    $path=$product['category_path']??null;
-    if(is_string($path)){
-        $parts=preg_split('/(?:->|>|\x{2192})/u',html_entity_decode($path,ENT_QUOTES|ENT_HTML5,'UTF-8'));
-        $category=$valid(end($parts));
-        if($category!=='')return $category;
-    }
-    // Some suppliers omit taxonomy. A product-title search stays item-specific.
-    return $valid($product['title']??null)?:$valid($product['multi_language_info']['title']??null);
-}
 function tw_catalog_recommend(string $id,int $limit=24,int $page=1): array {
     if(!preg_match('/^tb-\d{5,20}$/D',$id))fail('Барааны дугаар буруу.');
     if($page<1||$page>100)fail('Хуудасны дугаар буруу.');
@@ -317,7 +300,7 @@ function tw_catalog_recommend(string $id,int $limit=24,int $page=1): array {
     // Reuses the product page's cached detail; no per-card detail requests.
     tw_catalog_detail($id,false,'',true);
     $source=supplier_snapshot_read(tw_catalog_dir().'/'.supplier_cache_key('/traffic/item/get',['id'=>$id,'language'=>'en']).'.json');
-    $product=$source['data']??[];$query=tw_catalog_recommend_query($product);
+    $product=$source['data']??[];$query=tw_catalog_recommend_query($product);$profile=tw_recommend_profile($product);
     $empty=['products'=>[],'page'=>$page,'total'=>null,'pages'=>$page,'more'=>false];
     if($query===''||product_policy_text_blocked($query))return tw_catalog_response($empty,time(),0);
     // The traffic search API accepts keywords, not category_id. Preserve the raw
@@ -326,29 +309,30 @@ function tw_catalog_recommend(string $id,int $limit=24,int $page=1): array {
     $start=($page-1)*$limit;$first=intdiv($start,20)+1;$last=intdiv($start+$limit-1,20)+1;
     $rows=[];$fetched=time();
     for($n=$first;$n<=$last;$n++){
-        $c=tw_catalog_cached('/traffic/item/search',$params+['page_no'=>(string)$n,'page_size'=>'20']);
+        $c=tw_catalog_cached('/traffic/item/search',$params+['page_no'=>(string)$n,'page_size'=>'20'],false,null,true);
         $part=$c['data']['data']??null;
         if(!is_array($part))fail('TaoWorld хайлтын хариу дутуу.',502);
         $fetched=min($fetched,$c['time']);$rows=array_merge($rows,$part);
         if(count($part)<20)break;
     }
     $rows=array_slice($rows,$start%20,$limit);$more=count($rows)===$limit&&$page<100;
-    $seen=[$id=>true];$eligible=[];$category=(string)($product['category_id']??'');
+    $seen=[$id=>true];$eligible=[];
     foreach($rows as $row){
         if(!is_array($row))continue;
         $candidate='tb-'.($row['item_id']??'');
         if(isset($seen[$candidate]))continue;
         $seen[$candidate]=true;
         $detail=supplier_snapshot_read(tw_catalog_dir().'/'.supplier_cache_key('/traffic/item/get',['id'=>$candidate,'language'=>'en']).'.json');
-        $candidateCategory=(string)($row['category_id']??'');
-        if($candidateCategory===''&&tw_catalog_fresh($detail,TW_CATALOG_DETAIL_DISPLAY_MAX))$candidateCategory=(string)($detail['data']['category_id']??'');
-        if($category!==''&&$candidateCategory!==''&&$category!==$candidateCategory)continue;
-        $eligible[]=$row;
+        $facts=tw_catalog_fresh($detail,TW_CATALOG_DETAIL_DISPLAY_MAX)?array_replace($row,$detail['data']):$row;
+        $score=tw_recommend_score($profile,tw_recommend_profile($facts));
+        if($score!==null)$eligible[]=['row'=>$row,'score'=>$score];
     }
-    $products=array_values(array_filter(tw_catalog_cards($eligible,$fetched),static function($p){
+    usort($eligible,static fn($a,$b)=>$b['score']<=>$a['score']);
+    $products=array_values(array_filter(tw_catalog_cards(array_column($eligible,'row'),$fetched),static function($p){
         $price=$p['mnt']??$p['approx_mnt']??null;
         return ($p['sellable']??true)&&is_numeric($price)&&$price>0;
     }));
+    $more=$more&&$products!==[];
     if($page===1){
         require_once __DIR__.'/catalog-card-prices.php';
         catalog_queue_card_prices(array_slice($products,0,6));

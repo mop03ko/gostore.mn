@@ -26,10 +26,38 @@ check(!array_intersect($ids,array_column($r2['products'],'id')),'Sequential page
 check(count($calls)===$before,'All cached scroll pages must avoid provider work');
 check(tw_catalog_recommend_query($seed)===$category,'Prefer leaf category over title');
 check(tw_catalog_recommend_query(['category_path'=>'家居-&gt;收纳-&gt;收纳盒'])===$category,'Use leaf of encoded category path');
-check(tw_catalog_recommend_query(['category_name'=>'null','title'=>'Leather ankle boots'])==='Leather ankle boots','Missing category uses the product title, never home storage');
+check(tw_catalog_recommend_query(['category_name'=>'null','title'=>'Leather ankle boots'])==='短靴','Missing taxonomy can use the concrete product type');
+check(tw_catalog_recommend_query(['category_name'=>'null','title'=>'Linen Roman Blinds'])==='Linen Roman Blinds','Unknown type without a leaf falls back to the specific title');
 check(tw_catalog_recommend_query(['category_name'=>'其他','category_path'=>'','title'=>''])==='','Unknown taxonomy and title stay empty');
+// A broad fishing accessories leaf must not make clips, rods, and swivel connectors interchangeable.
+$clip='tb-850000000000';
+$clipSeed=['item_id'=>'850000000000','mi_id'=>'clip-source','title'=>'路亚束竿夹，鱼竿捆绑固定器，黑色可调','category_name'=>'钓鱼配件','category_id'=>'5007','price'=>620,'sku_list'=>[['sku_id'=>'13579','quantity'=>5,'price'=>620]]];
+tw_catalog_remember($clipSeed);supplier_snapshot_write($detailFile($clip),['time'=>time(),'data'=>$clipSeed]);
+check(tw_catalog_recommend_query($clipSeed)==='束竿夹','Search for the actual rod clip instead of the broad fishing accessories leaf');
+$options=[
+    $row(81,['title'=>'钓鱼配件黑色八字环 连接器','category_id'=>'5007']),
+    $row(82,['title'=>'黑色海钓鱼竿 路亚竿','category_id'=>'5007']),
+    $row(83,['title'=>'束竿夹 蓝色','category_id'=>'5007']),
+    $row(84,['title'=>'路亚束竿夹 鱼竿捆绑固定器 黑色可调']),
+    $row(85,['title'=>'鱼竿手把缠带 黑色可调']),
+    $row(86,['title'=>'鱼竿绕线夹 路亚束竿夹 黑色可调','category_id'=>'5007']),
+    $row(87,['title'=>'鱼竿束竿带 黑色可调','category_id'=>'5007']),
+];
+supplier_snapshot_write($searchFile('束竿夹',1),['time'=>time()-20,'data'=>['data'=>$options]]);
+$before=count($calls);$clipResults=supplier_recommend($clip);
+check(array_column($clipResults['products'],'id')===['tb-810000000084','tb-810000000083']&&!$clipResults['more']&&count($calls)===$before,'Closer clips rank first and unrelated fishing gear is excluded without extra requests');
+$sourceProfile=tw_recommend_profile(['title'=>'Midea Air Fryer MF-500 5L Digital','category_id'=>'6001','properties'=>[['prop_name'=>'Capacity','value_name'=>'5L']]]);
+$sameModel=tw_recommend_score($sourceProfile,tw_recommend_profile(['title'=>'Midea Air Fryer MF500 5L','category_id'=>'6001','properties'=>[['prop_name'=>'Capacity','value_name'=>'5L']]]));
+$differentModel=tw_recommend_score($sourceProfile,tw_recommend_profile(['title'=>'Air Fryer AF850 10L Large Capacity','category_id'=>'6001']));
+check($sameModel!==null&&$differentModel!==null&&$sameModel>$differentModel,'Matching model and capacity rank above a general match');
+check(tw_recommend_score($sourceProfile,tw_recommend_profile(['title'=>'Air Fryer Paper Liners for Midea MF500','category_id'=>'6001']))===null,'Product accessories are excluded even with the same leaf and model name');
+$listening=['title'=>'Over-Ear Listening Headphones for English Exams','category_name'=>'耳机','category_id'=>'1205'];
+check(tw_catalog_recommend_query($listening)==='四六级听力耳机','Listening-exam headphones use their own keyword');
+check(tw_recommend_score(tw_recommend_profile($listening),tw_recommend_profile(['title'=>'Over-Ear Gaming Headset','category_id'=>'1205']))===null,'Gaming headsets do not replace listening-exam headphones');
+$sweater=tw_recommend_profile(['title'=>"Women's Half-Turtleneck Wool Sweater",'category_id'=>'50000697']);
+check(tw_recommend_score($sweater,tw_recommend_profile(['title'=>"Men's Half-Turtleneck Wool Sweater",'category_id'=>'50000697']))===null,'An explicit conflicting apparel audience is rejected');
 // Different product types must use independent category searches, with native pagination.
-$seed['category_name']='男靴';$seed['category_id']='5002';supplier_snapshot_write($detailFile($current),['time'=>time(),'data'=>$seed]);
+$seed['title']='男靴';$seed['category_name']='男靴';$seed['category_id']='5002';supplier_snapshot_write($detailFile($current),['time'=>time(),'data'=>$seed]);
 $before=count($calls);supplier_recommend($current);
 $new=array_slice($calls,$before);
 check(count($new)===2&&$new[0][0]==='/traffic/item/search'&&$new[0][1]['keyword']==='男靴'&&$new[1][1]['page_no']==='2','Cold source category fetches only two relevant search pages');
