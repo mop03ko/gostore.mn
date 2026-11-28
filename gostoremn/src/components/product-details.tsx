@@ -17,21 +17,18 @@ const tabs = [
 ] as const;
 type Section = typeof tabs[number]["id"];
 
-function useRecommendations(id: string) {
-  const [items, setItems] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [more, setMore] = useState(true);
-  const state = useRef({ page: 1, loading: false, more: true, failed: false, controller: new AbortController(), seen: new Set([id]) });
+function useRecommendations(id: string, sku = "") {
+  const key = `${id}:${sku}`;
+  const [feed, setFeed] = useState({ key: "", items: [] as Product[], loading: true, error: "", more: true });
+  const state = useRef({ key: "", page: 1, loading: false, more: true, failed: false, controller: new AbortController(), seen: new Set([id]) });
   const load = useCallback(async (retry = false) => {
     const current = state.current;
-    if (current.loading || !current.more || current.controller.signal.aborted || (current.failed && !retry)) return;
+    if (current.key !== key || current.loading || !current.more || current.controller.signal.aborted || (current.failed && !retry)) return;
     current.loading = true;
     current.failed = false;
-    setLoading(true);
-    setError("");
+    setFeed(previous => ({ key, items: previous.key === key ? previous.items : [], loading: true, error: "", more: current.more }));
     try {
-      const result = await catalog<{ products: Product[]; more?: boolean }>("supplier-recommend", { id, page: current.page }, current.controller.signal);
+      const result = await catalog<{ products: Product[]; more?: boolean }>("supplier-recommend", { id, page: current.page, ...(sku ? { sku } : {}) }, current.controller.signal);
       if (current.controller.signal.aborted) return;
       const next = result.products.filter(product => {
         const price = product.mnt ?? product.approx_mnt;
@@ -41,26 +38,26 @@ function useRecommendations(id: string) {
       });
       current.page++;
       current.more = result.more === true;
-      setItems(previous => [...previous, ...next]);
-      setMore(current.more);
+      setFeed(previous => previous.key === key ? { ...previous, items: [...previous.items, ...next], more: current.more } : previous);
     } catch (reason) {
       if (!current.controller.signal.aborted) {
         current.failed = true;
-        setError(reason instanceof Error ? reason.message : "Бараа ачаалж чадсангүй.");
+        const error = reason instanceof Error ? reason.message : "Бараа ачаалж чадсангүй.";
+        setFeed(previous => previous.key === key ? { ...previous, error } : previous);
       }
     } finally {
       current.loading = false;
-      if (!current.controller.signal.aborted) setLoading(false);
+      if (!current.controller.signal.aborted) setFeed(previous => previous.key === key ? { ...previous, loading: false } : previous);
     }
-  }, [id]);
+  }, [id, key, sku]);
   useEffect(() => {
     // Isolate canceled requests when React replays effects during development.
-    state.current = { page: 1, loading: false, more: true, failed: false, controller: new AbortController(), seen: new Set([id]) };
+    state.current = { key, page: 1, loading: false, more: true, failed: false, controller: new AbortController(), seen: new Set([id]) };
     void load();
     const current = state.current;
     return () => current.controller.abort();
-  }, [id, load]);
-  return { items, loading, error, more, load };
+  }, [id, key, load]);
+  return feed.key === key ? { ...feed, load } : { items: [], loading: true, error: "", more: true, load };
 }
 
 export function ProductDetails({ product, variant, rate, onChoose }: { product: Product; variant?: Variant; rate: number; onChoose: () => void }) {
@@ -69,7 +66,7 @@ export function ProductDetails({ product, variant, rate, onChoose }: { product: 
   const styles = createStyles(colors, compact);
   const scroll = useRef<ComponentRef<typeof FlatList<Product>>>(null), positions = useRef<Partial<Record<Section, number>>>({ overview: 0 });
   const [active, setActive] = useState<Section>("overview"), [expanded, setExpanded] = useState(false), [fullName, setFullName] = useState(false);
-  const recommendations = useRecommendations(product.id);
+  const recommendations = useRecommendations(product.id, product.dress_similarity ? variant?.id : undefined);
   const [imageIndex, setImageIndex] = useState(0);
   const width = Math.min(useWindowDimensions().width, 820);
   const images = [...new Set([product.image, ...(product.images || [])])].filter(Boolean).slice(0, 12);
@@ -168,8 +165,8 @@ export function ProductDetails({ product, variant, rate, onChoose }: { product: 
           onPress={() => setExpanded(v => !v)} style={styles.expand}><Text style={styles.more}>{expanded ? "Үзүүлэлтийг хураах" : `Бүх ${attributes.length} үзүүлэлтийг харах`}</Text></Pressable>}
       </Card></View>
       <View onLayout={e => { positions.current.recommend = e.nativeEvent.layout.y; }} style={[styles.inset, { gap: 8 }]} testID="product-recommendations">
-        <Text style={styles.heading}>Танд санал болгох</Text>
-        <Text style={styles.muted}>Олон ангиллын бараанаас сонгоорой</Text>
+        <Text style={styles.heading}>{product.dress_similarity ? "Ижил төстэй даашинз" : "Танд санал болгох"}</Text>
+        {product.dress_similarity && <Text style={styles.muted}>Өнгө, размераа сонгоход санал шинэчлэгдэнэ.</Text>}
       </View>
       </View>}
     />

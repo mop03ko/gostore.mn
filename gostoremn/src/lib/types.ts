@@ -23,6 +23,7 @@ export type Variant = {
 };
 export type Product = {
   new_year_deal?: boolean;
+  dress_similarity?: boolean;
   card_discount?: Discount | null;
   offers?: Offers;
   price_status?: string;

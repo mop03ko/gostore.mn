@@ -51,7 +51,9 @@ try {
         if($action==='supplier-recommend'){
             $page=filter_var($_GET['page']??1,FILTER_VALIDATE_INT);
             if($page===false||$page<1||$page>100)fail('Хуудасны дугаар буруу.');
-            supplier_public_json(supplier_recommend(str_field($_GET,'id',50),$page));
+            $sku=str_field($_GET,'sku',30,false);
+            if($sku!==''&&!preg_match('/^\d{1,30}$/D',$sku))fail('Барааны хувилбар буруу.');
+            supplier_public_json(supplier_recommend(str_field($_GET,'id',50),$page,$sku));
         }
         if($action==='supplier-product')supplier_public_json(supplier_detail(str_field($_GET,'id',50),true,str_field($_GET,'brand',30,false)));
         $page=filter_var($_GET['page']??1,FILTER_VALIDATE_INT);

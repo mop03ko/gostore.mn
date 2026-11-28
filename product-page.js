@@ -53,23 +53,26 @@
     const halves=Math.round(rating*2),stars=Array.from({length:5},(_,i)=>`<i class="${halves>=2*i+2?'on':halves===2*i+1?'half':''}">★</i>`).join('');
     return `<span class="pd-rating" role="img" aria-label="Дэлгүүрийн үнэлгээ ${rating.toFixed(1)} / 5"><span class="pd-stars" aria-hidden="true">${stars}</span><b aria-hidden="true">${rating.toFixed(1)}</b></span>`;
   }
-  // «Танд санал болгох»: mixed products from every department, loaded when the reader nears it.
+  // Load recommendations when the reader nears them, for the current dress variant when applicable.
   function recommendations(p){
     const section=document.createElement('section');
     section.className='pd-related';section.id='pd-recommend';
-    section.innerHTML='<h2>Танд санал болгох</h2><div class="product-grid" id="pd-recommend-grid"></div><p role="status" data-recommend-status></p><button type="button" class="button outline" data-recommend-next>Дараагийн бараа</button>';
+    section.innerHTML='<h2>'+(p.dress_similarity?'Ижил төстэй даашинз':'Танд санал болгох')+'</h2><div class="product-grid" id="pd-recommend-grid"></div><p role="status" data-recommend-status></p><button type="button" class="button outline" data-recommend-next>Дараагийн бараа</button>';
     root.append(section);
     const grid=section.querySelector('#pd-recommend-grid');
     const status=section.querySelector('[data-recommend-status]');
     const next=section.querySelector('[data-recommend-next]');
     const seen=new Set([p.id]);
-    let page=1,loading=false,more=true,failed=false;
+    const form=root.querySelector('#pd-options');
+    const selected=()=>p.dress_similarity?(form.querySelector('[name=variant]:checked')?.value||''):'';
+    let sku=selected(),version=0,page=1,loading=false,more=true,failed=false;
     async function load(){
       if(loading||!more||!section.isConnected)return;
+      const request=version;
       loading=true;failed=false;next.disabled=true;status.textContent='Ачаалж байна…';
       try{
-        const result=await supplierApi('supplier-recommend',{id:p.id,page});
-        if(!section.isConnected)return;
+        const result=await supplierApi('supplier-recommend',{id:p.id,page,...(sku?{sku}:{})});
+        if(request!==version||!section.isConnected)return;
         const items=(result.products||[]).filter(item=>{
           const price=item.mnt??item.approx_mnt;
           if(!item.id||seen.has(item.id)||item.sellable===false||!(price>0))return false;
@@ -80,14 +83,16 @@
         status.textContent=more?'':seen.size>1?'Бүх санал болгох барааг үзлээ.':'Санал болгох бараа одоогоор алга байна.';
         next.hidden=!more;
       }catch{
+        if(request!==version)return;
         failed=true;status.textContent='Бараа ачаалж чадсангүй.';
         next.textContent='Дахин оролдох';
       }finally{
-        loading=false;next.disabled=false;
-        if(!failed&&more){
-          next.textContent='Дараагийн бараа';
-          // Re-observe after appending, including pages with no new priced items.
-          watch?.unobserve(next);watch?.observe(next);
+        if(request===version){
+          loading=false;next.disabled=false;
+          if(!failed&&more){
+            next.textContent='Дараагийн бараа';
+            watch?.unobserve(next);watch?.observe(next);
+          }
         }
       }
     }
@@ -96,6 +101,13 @@
       if(!section.isConnected){watch.disconnect();return;}
       if(!failed&&entries.some(entry=>entry.isIntersecting))void load();
     },{rootMargin:'0px 0px 800px 0px'}):null;
+    if(p.dress_similarity)form.addEventListener('change',event=>{
+      if(event.target.name!=='variant'||selected()===sku)return;
+      sku=selected();version++;page=1;more=true;loading=false;failed=false;
+      seen.clear();seen.add(p.id);grid.replaceChildren();status.textContent='';
+      next.hidden=false;next.disabled=false;next.textContent='Дараагийн бараа';
+      if(watch){watch.unobserve(next);watch.observe(next);}else void load();
+    });
     if(watch)watch.observe(next);else void load();
     window.addEventListener('pagehide',()=>watch?.disconnect(),{once:true});
   }

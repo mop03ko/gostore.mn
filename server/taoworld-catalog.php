@@ -5,6 +5,7 @@ require_once __DIR__.'/taoworld-brands.php';
 require_once __DIR__.'/official-stores.php';
 require_once __DIR__.'/taoworld-home.php';
 require_once __DIR__.'/taoworld-recommend.php';
+require_once __DIR__.'/taoworld-dress-recommend.php';
 if(!function_exists('taoworld_http'))require_once __DIR__.'/taoworld-http.php';
 const TW_CATALOG_SEARCH_TTL = 1800;
 const TW_CATALOG_SEARCH_MAX_AGE = 3600;
@@ -185,6 +186,7 @@ function tw_catalog_product(array $p,bool $detail=false,?int $fetched=null,?int 
     $r['images']=array_values(array_unique(array_filter(array_map('supplier_image',$p['pic_urls']??[$image]))));
     $r['vendor_name']=supplier_text($p['shop_name']??'',200);$r['vendor_id']=(string)($p['shop_id']??'');
     $r['attributes']=[];foreach($p['multi_language_info']['properties']??$p['properties']??[] as $a)$r['attributes'][]=['name'=>supplier_text($a['prop_name']??'',120),'value'=>supplier_text($a['value_name']??'',300)];
+    if(tw_recommend_type(tw_dress_label($p['title']??null).' '.$r['name'].' '.tw_recommend_leaf($p))==='晚礼服')$r['dress_similarity']=true;
     $r+=['stock'=>null,'brand'=>'','category_id'=>(string)($p['category_id']??''),'category_path'=>[],'condition'=>'','location'=>[],'weight_kg'=>null,'weight_type'=>'','videos'=>[],'tiers'=>[],'related'=>[],'unavailable_reason'=>'','description'=>supplier_text($p['description']??'',30000),'description_images'=>supplier_description_images($p['description']??'')];
     return $r;
 }
@@ -291,7 +293,7 @@ function tw_catalog_home_order(?int $now=null): array {
     $k=tw_catalog_home_keywords();$offset=intdiv(($now??time())+8*3600,86400)*6%count($k);
     return array_merge(array_slice($k,$offset),array_slice($k,0,$offset));
 }
-function tw_catalog_recommend(string $id,int $limit=24,int $page=1): array {
+function tw_catalog_recommend(string $id,int $limit=24,int $page=1,string $sku=''): array {
     if(!preg_match('/^tb-\d{5,20}$/D',$id))fail('Барааны дугаар буруу.');
     if($page<1||$page>100)fail('Хуудасны дугаар буруу.');
     if($limit<1||$limit>120)fail('Барааны тоо буруу.');
@@ -300,7 +302,9 @@ function tw_catalog_recommend(string $id,int $limit=24,int $page=1): array {
     // Reuses the product page's cached detail; no per-card detail requests.
     tw_catalog_detail($id,false,'',true);
     $source=supplier_snapshot_read(tw_catalog_dir().'/'.supplier_cache_key('/traffic/item/get',['id'=>$id,'language'=>'en']).'.json');
-    $product=$source['data']??[];$query=tw_catalog_recommend_query($product);$profile=tw_recommend_profile($product);
+    $product=$source['data']??[];$profile=tw_recommend_profile($product);
+    if(tw_dress_recommendable($profile))return tw_dress_recommend($id,$limit,$page,$product,$profile,$sku);
+    $query=tw_catalog_recommend_query($product);
     $empty=['products'=>[],'page'=>$page,'total'=>null,'pages'=>$page,'more'=>false];
     if($query===''||product_policy_text_blocked($query))return tw_catalog_response($empty,time(),0);
     // The traffic search API accepts keywords, not category_id. Preserve the raw

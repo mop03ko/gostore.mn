@@ -34,7 +34,7 @@ function tw_recommend_type(string $title): string {
         '靴子'=>'男靴|女靴|靴子|高筒靴|boots?',
         '拖鞋'=>'拖鞋|slippers?',
         '运动鞋'=>'运动鞋|跑步鞋|(?:running shoes?|sneakers?)',
-        '晚礼服'=>'晚礼服|宴会礼服|evening (?:dresses?|gowns?)|party dresses?',
+        '晚礼服'=>'晚礼服|晚宴礼服|宴会礼服|(?:evening|formal|prom) (?:dresses?|gowns?)|(?:party|cocktail|banquet) dresses?',
         '连衣裙'=>'连衣裙|dresses?',
         '西装套装'=>'西装套装|西服套装|(?:three|two)[ -]piece suits?|suit sets?|tuxedos?',
         '羽绒服'=>'羽绒服|down (?:jackets?|coats?)|puffer (?:jackets?|coats?)',
