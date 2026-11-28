@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api, catalog } from "./api";
-import { createHistory, orderProducts, pageProducts, type HomeHistory } from "./home-feed-core";
+import { createHistory, pageProducts, type HomeHistory } from "./home-feed-core";
+import { mixHomeDeals } from "./home-deal-mix";
 import type { Product } from "./types";
 
 export type HomeResults = { products: Product[]; more: boolean; scope?: string; revalidate?: boolean; stale?: boolean };
@@ -27,7 +28,7 @@ export function createHomeVisit(owner: string) {
     setActive(value: boolean) { active = value; },
     async page(page: number, signal: AbortSignal): Promise<HomeResults> {
       ordered ??= Promise.all([catalog<HomeResults>("supplier-deals", { page: 1, pool: 1 }), history.load()])
-        .then(([result, snapshot]) => result.scope === "home_deals_pool" ? { ...result, products: orderProducts(result.products, snapshot.seen) } : result)
+        .then(([result, snapshot]) => result.scope === "home_deals_pool" ? { ...result, products: mixHomeDeals(result.products, snapshot) } : result)
         .catch(error => { ordered = undefined; throw error; });
       const result = await ordered;
       if (signal.aborted) return { products: [], more: false };

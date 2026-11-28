@@ -44,11 +44,9 @@ function DealPhoto({ product, large = false, onOpen }: { product: Product; large
 }
 
 export function homeDealGroups(deals: Product[]): Product[][] {
-  const festive = deals.filter(p => p.new_year_deal).slice(0, 12);
+  const festive = deals.filter(p => p.new_year_deal).slice(0, 3);
   const regular = deals.filter(p => !p.new_year_deal);
-  return (festive.length
-    ? [...Array.from({ length: Math.ceil(festive.length / 3) }, (_, index) => festive.slice(index * 3, index * 3 + 3)), regular.slice(0, 3)]
-    : [deals.slice(0, 3), deals.slice(3, 6)]).filter(group => group.length);
+  return [festive, regular.slice(0, 3), regular.slice(3, 6)].filter(group => group.length);
 }
 
 export function HomeDealHighlights({ groups, visible = false, onVisible, onOpen }: { groups: Product[][]; visible?: boolean; onVisible?: (products: Product[]) => void; onOpen?: (product: Product) => void }) {

@@ -28,6 +28,7 @@ export type Product = {
   price_status?: string;
   id: string;
   name: string;
+  original_name?: string;
   image: string;
   images?: string[];
   cny: number | null;
