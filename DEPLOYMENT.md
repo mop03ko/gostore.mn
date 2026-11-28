@@ -1,5 +1,39 @@
 # cPanel суулгалт
 
+## Mongolian wording on the storefront and in the customer app; app OTA — 2026-11-28
+
+- **Wording** (`1444a3d` storefront and server messages, `aeb5937` customer app), after a language audit the owner accepted in full:
+  - Meaning errors: requests written as «-хгүй байна уу» read as the opposite and are now «бүү …»; validation messages state the rule («… байх ёстой»); a cargo discrepancy is «зөрүү», not «зөрчил»; tracking labels no longer speak about the customer in the third person.
+  - One term per thing: үйлчилгээний хураамж, авах салбар, Миний захиалга, бүртгэл, бараа, хувилбар, имэйл, каргоны төлбөр, эзлэхүүн, зургаар хайх. The self-cargo list keeps «Миний ачаа»; warehouse names keep «агуулах».
+  - Style: polite forms for slogans and steps, active verbs in place of agentless passives, whole sentences in place of «… боломжгүй» noun phrases. The privacy text names things in Mongolian and its link reads «Нууцлалын бодлого».
+  - The header and the phone tab bar say «Захиалга» (the full name does not fit); the accessible name is «Миний захиалга».
+  - Also in `1444a3d`: the price breakdown is hidden again when an old quote lacks one of its amounts. It printed «NaN» since the exchange-rate lines were removed in `43c0c82`.
+- **Tests.**
+  - Unit and PHP checks pass, including `commerce-estimate`, which failed on `main` before this change.
+  - Storefront UI: 21 of 34 suites pass. The 13 that fail do so at the same line on clean `main` (`7cc70f3`); they are stale since the home redesigns, not broken by the wording.
+  - App: 13 of 23 checks pass and TypeScript is clean. Nine app UI suites fail the same way before the change; `expo-reviews-ui` is unstable on unchanged code. The four app suites whose assertions were updated stop earlier for those older reasons, so the new assertions have not run; the help, cargo and account screens were checked in a browser instead.
+- **Deployed** over FTPS with baseline, backup and hash verification:
+  - Twenty files from `aeb5937` over their live versions (`7cc70f3` for the storefront): `server/bootstrap.php`, `checkout.php`, `customer-state.php`, `customers.php`, `mobile-session.php`, `phone-auth.php`, `product-reviews.php`, `qpay.php`, `self-cargo.php`, `shipping.php`, `supplier.php`, `warehouse-ub.php`, then `mobile-privacy.html`, `eleven-sale.js`, `home-refresh.js`, `warehouse-preference.js`, `self-cargo.js`, `self-cargo.html`, `app.js` and `index.html` (`app.js?v=3d2aa6fd619a`; the separately loaded scripts are `?v=20261128-wording`). Backup `/gostore-backups/wording-site-20261119-71ec8133d5`.
+  - `server/freight-payment.php` over its `1344dc4` version. Backup `/gostore-backups/wording-freight-20261119-d359ae7eed`.
+  - The «20261119» in both backup names comes from the script template; the deploy date is 28 November.
+  - `api/index.php` already carried its wording on live (it went out with `207ddf8`).
+  - Not deployed: the standalone `order-tracking.js` and `cargo-tariff.js` that the admin and warehouse pages load directly. Staff screens keep their wording; the live standalone `cargo-tariff.js` was already two commits behind the repository.
+  - `server/customer-state.php` keeps its `sync=2` gate; only its message changed.
+- **Live checks.**
+  - `catalog` and `customer-me` answer 200 through the new `server/bootstrap.php`. `index.html` references the new bundle, and the three versioned scripts serve the new text.
+  - In a browser: header «Захиалга», footer «Нууцлалын бодлого» and its Mongolian privacy text, `/help`, `/self-cargo.html`, `/account` and `/cart` show the new wording and none of the old; no script errors.
+  - No new entry in the PHP error log after the deploy (258 lines before and after).
+- **Customer app OTA** from `aeb5937`, message «Unify app wording with the storefront». Since the previous update (`2f18cff`) only the 30 wording files changed in the app. Fingerprints were verified before publishing; no runtime override.
+
+  | Target | Runtime | Update group |
+  | --- | --- | --- |
+  | iOS production, build 1.0.2 (20) | `646e611a39796fd0c8cb87ef08a4ea35cc51abba` | `41c12a84-e9fd-43f3-b12b-705716a7c2d4` |
+  | Android production | `12e475e0cbbc9ab91d7ecfa01d472e04d133f2a1` | `90a8a9b3-7aeb-4533-94d8-92d5e6f401a5` |
+  | Android preview (directly installed APK) | `12e475e0cbbc9ab91d7ecfa01d472e04d133f2a1` | `c98f2fe2-5742-48ae-b825-bff89dfcb828` |
+
+  - The update endpoint returns these groups for each platform, runtime and channel. Each launch asset matches its SHA-256, contains the new wording and none of the old. Receipt on a physical phone was not observed.
+  - The iOS bundle is 2.89 MB against 3.55 MB for the previous update. Both hold 14,500 functions and the same 201 assets. The eight updates published on 27 November from 16:38 UTC were about 660 KB larger than the ones before them with unchanged function counts; this one is back at the size every earlier update had (2.86 to 2.88 MB).
+
 ## New footer; cart and saved-items sync switched on — 2026-11-19
 
 - **Footer** (`2db5b99`, follow-up `5dacf56`), requested by the owner after a reference layout:
