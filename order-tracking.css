@@ -13,3 +13,6 @@
 @media(max-width:400px){.order-tracking{padding:13px}.order-tracking h3.tracking-location{font-size:18px;line-height:26px}.order-tracking .tracking-progress{gap:5px}.order-tracking .tracking-progress li{font-size:10px;line-height:16px}}
 .shipment-tracking-row{padding:14px 0;border-top:1px solid #dce2ee;overflow-wrap:anywhere}.shipment-tracking-row p{margin:6px 0}.shipment-tracking-row button{min-height:44px}.shipment-tracking h3{font-size:18px}
 @media(max-width:600px){.order-tracking .tracking-progress{grid-template-columns:1fr;gap:8px;margin:16px 0}.order-tracking .tracking-progress li{display:flex;align-items:center;gap:10px;text-align:left;font-size:12px;line-height:18px}.order-tracking .tracking-progress li>span{flex:0 0 24px;width:24px;height:24px;margin:0}.order-tracking .tracking-progress li:not(:last-child)::after{left:11px;top:24px;width:2px;height:8px}}
+.order-arrival-progress{font-weight:650;color:var(--theme-ink,var(--ink))}
+.shipment-tracking-row strong,.shipment-tracking-row small{overflow-wrap:anywhere}
+.shipment-tracking-row .form-actions{display:flex;flex-wrap:wrap;gap:8px}

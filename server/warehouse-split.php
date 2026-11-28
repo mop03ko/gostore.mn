@@ -17,16 +17,53 @@ function shipment_split_allowed(array $o): bool {
     foreach(logistics_state($o)['issues'] as $i)if($i['state']==='open'&&($i['auto']??'')!=='receipt')return false;
     return true;
 }
-function shipment_summary(array $o): array {
+// Use the vendor's suborder-to-waybill mapping. A manual waybill carries no item identity.
+function shipment_parcel_names(array $o): array {
+    $purchase=$o['purchase']??[];
+    $names=[];$mapped=[];$result=[];
+    foreach($o['items']??[] as $item){
+        $name=(string)($item['name']??'');
+        if($name!=='')$names[($item['id']??'').'|'.($item['sku']??'')]=$name;
+    }
+    foreach($purchase['quote']['lines']??[] as $line){
+        $name=$names[($line['source_id']??'').'|'.($line['source_sku']??'')]??'';
+        if($name!=='')$mapped[($line['mp_id']??'').'|'.($line['mp_sku_id']??'')]=$name;
+    }
+    foreach($purchase['children']??[] as $child){
+        $name=$mapped[($child['mp_id']??'').'|'.($child['mp_sku_id']??'')]??'';
+        if($name==='')continue;
+        foreach($child['parcels']??[] as $parcel){
+            $number=strtoupper((string)($parcel['no']??''));
+            if($number!==''&&!in_array($name,$result[$number]??[],true))$result[$number][]=$name;
+        }
+    }
+    return $result;
+}
+function shipment_summary(array $o,bool $customer=false): array {
     $root=!empty($o['shipment_parent'])?order_row($o['shipment_parent'])['order']:$o;
     if(empty($root['shipment_split']['parts']))return [];
     $parts=[$root];
     $q=db()->prepare('SELECT data FROM orders WHERE id=?');
     foreach($root['shipment_split']['parts'] as $id){$q->execute([$id]);if($data=$q->fetchColumn())$parts[]=json_decode($data,true);}
-    return array_map(static function($p)use($root){
-        return ['id'=>$p['id'],'parent_id'=>$root['id'],'remainder'=>$p['id']===$root['id'],'status'=>$p['status'],
-            'unit'=>$root['shipment_split']['mode']==='parcels'?'parcel':'item','quantity'=>array_sum(array_column(shipment_items($p),'qty')),
+    $parcelMode=($root['shipment_split']['mode']??'')==='parcels';
+    $names=$customer&&$parcelMode?shipment_parcel_names($root):[];
+    return array_map(static function($p)use($root,$customer,$parcelMode,$names){
+        $items=shipment_items($p);
+        $part=['id'=>$p['id'],'parent_id'=>$root['id'],'remainder'=>$p['id']===$root['id'],'status'=>$p['status'],
+            'unit'=>$parcelMode?'parcel':'item','quantity'=>array_sum(array_column($items,'qty')),
             'numbers'=>array_column(shipment_numbers($p),'no'),'billing'=>settlement_summary($p)];
+        if(!$customer)return $part;
+        $part['names']=$parcelMode
+            ? array_values(array_unique(array_merge([], ...array_map(fn($no)=>$names[strtoupper($no)]??[],$part['numbers']))))
+            : array_values(array_unique(array_filter(array_column($items,'name'),'strlen')));
+        $part['arrived']=in_array($p['status'],['ulaanbaatar_unsorted','ulaanbaatar','ready_pickup','ready_delivery','out_for_delivery','completed'],true);
+        $cargo=['billing'=>$part['billing'],'pickup_code'=>function_exists('logistics_pickup_code')?logistics_pickup_code($p,$part['billing']):null];
+        $part['action']=customer_order_action($p,$cargo);
+        if($part['action']==='pickup'){
+            $warehouse=warehouse_profile(warehouse_order_location($p,'ulaanbaatar'));
+            $part['pickup_warehouse']=array_intersect_key($warehouse,array_flip(['name','address']));
+        }
+        return $part;
     },$parts);
 }
 function shipment_customer_status(array $parts): string {

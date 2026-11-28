@@ -19,6 +19,11 @@ const receive=async(id,extra={})=>{const o=await order(id);return cn('warehouse-
 for(const number of waybills)assert.equal((await cn('warehouse-inbound-add',{id:root,number,company:'SF'})).status,200);
 assert.equal((await split(root)).status,409,'Cannot split an unarrived parcel');
 await cn('warehouse-parcel-arrive',{id:root,number:waybills[0]});
+const initialProgress=(await guest('order-get',{
+ id:root,token:crypto.createHash('sha256').update('warehouse-fixture-31').digest('hex')
+})).order.parcel_progress;
+assert.deepEqual([initialProgress.arrived,initialProgress.total],[1,3]);
+assert.deepEqual(initialProgress.parcels.map(p=>[p.number,p.arrived]),waybills.map((number,i)=>[number,i===0]));
 assert.equal((await split(root,{},ub)).status,403);
 assert.equal((await split(root,{checked:false})).status,400);
 assert.equal((await split(root,{expected_version:0})).status,409);
@@ -53,6 +58,10 @@ assert.equal(r.order.billing.breakdown.goods_mnt,0);assert.equal(r.order.billing
 assert.equal((await order(root)).status,'confirmed');
 // Original order summary includes the first part's progress and is not complete while the remainder waits.
 publicRoot=(await guest('order-get',{id:root,token:guestToken})).order;assert.equal(publicRoot.status,'confirmed');assert.equal(publicRoot.shipment_parts.find(p=>p.id===first).status,'ready_pickup');
+assert.equal(publicRoot.shipment_parts.find(p=>p.id===first).arrived,true);
+assert.equal(publicRoot.shipment_parts.find(p=>p.id===first).action,'freight','Cargo is payable before showing pickup directions');
+assert.equal(publicRoot.shipment_parts.find(p=>p.remainder).arrived,false);
+assert.deepEqual(publicRoot.shipment_parts.find(p=>p.id===first).names,[],'Manual waybill does not imply an item name');
 // A second arrived parcel can be split from the remainder without losing the first one.
 await cn('warehouse-parcel-arrive',{id:root,number:waybills[1]});r=await split(root,{numbers:[waybills[1]]});assert.equal(r.status,200,JSON.stringify(r));assert.equal(r.order.shipment_parts.length,3);assert.equal(r.order.expected_pieces,1);
 const overview=(await ub('warehouse-orders')).overview;assert.deepEqual(overview.ordered,originalOverview.ordered,'Child transport records are not new purchases');assert.equal(overview.ulaanbaatar.parcels,1,'Boxes are not counted as products');
@@ -112,10 +121,14 @@ for(const partId of [checkout,purchasedPart]){
   const x=r.order;r=await ub('warehouse-settlement',{id:partId,expected_version:x.logistics.version,cargo_method:cargoMethod,goods_mnt:1,domestic_mnt:0,service_mnt:0,delivery_mnt:0,note:'Test invalid goods charge'});assert.equal(r.status,409,JSON.stringify(r));
  }
  fixture('pay',partId);const own=(await owner('order-get',{id:partId})).order;assert.ok(own.cargo.pickup_code);
+ assert.equal(own.customer_action,'pickup');
+ assert.ok(own.pickup_warehouse.address,'Pickup directions use the assigned branch address');
+ assert.ok(own.shipment_parts.find(p=>p.id===partId).names.length,'Item-based consignments retain product names');
  assert.equal((await ub('warehouse-handover',{items:[{id:partId,code:own.cargo.pickup_code}],received_by:'Split Customer'})).status,200);
  if(partId===checkout)assert.notEqual((await owner('order-get',{id:checkout})).order.status,'completed','Completing the root remainder must not complete waiting parts');
 }
 const done=(await owner('order-get',{id:checkout})).order;assert.equal(done.status,'completed');assert.ok(done.shipment_parts.every(p=>p.status==='completed'));
+assert.equal(done.customer_action,null);
 assert.equal(done.shipment_parts.reduce((sum,p)=>sum+p.billing.total,0),99000+freightTotal,'Goods charged exactly once across all consignments');
 assert.equal(done.shipment_parts.reduce((sum,p)=>sum+p.billing.paid,0),99000+freightTotal,'Original payment credited once');
 // Three arrived courier codes can each travel in their own GB batch while a fourth is still missing.

@@ -1685,6 +1685,7 @@ window.OrderTracking=(()=>{
     return `<ol class="cargo-progress tracking-progress" aria-label="${s.t('Ачааны явц','物流进度')}">${s.steps.map((label,i)=>`<li class="${i===s.stage?'current':i<s.stage&&recorded.has(i)?'done':'pending'}" ${i===s.stage?'aria-current="step"':''}><span aria-hidden="true">${i<s.stage&&recorded.has(i)?'✓':i+1}</span>${esc(label)}</li>`).join('')}</ol>`;
   }
   function partsHtml(o,options={}){
+    if(options.hideParts)return '';
     const parts=o.shipment_parts||[];if(!parts.length)return '';
     const s=state(o,options),path=window.location?.pathname||'';
     if(path.startsWith('/warehouse'))return '';
@@ -1713,7 +1714,42 @@ function cargoPhotosHtml(photos=[]){
     return `<section data-photo-warehouse="${esc(location)}"><h4>${esc(label)}</h4><div class="cargo-photos">${rows.map(p=>`<figure><button type="button" data-cargo-photo-toggle aria-expanded="false" aria-label="${esc(label)}ын зургийг томруулах"><img data-cargo-photo="${esc(p.id)}" alt="${esc(label)}ад бүртгэсэн бараа" loading="lazy"></button><figcaption><time datetime="${esc(p.at)}">${esc(cargoDate(p.at))}</time></figcaption></figure>`).join('')}</div></section>`;
   }).join('')+'</section>';
 }
-function cargoPickupWarehouse(o){const w=o.pickup_warehouse;if(!w?.address)return '';return `<section class="info-box"><h3>${esc(w.name)}</h3><p style="white-space:pre-line">${esc(w.address)}</p><p>Утас: ${esc(w.phone)}${w.contact_phone?' · '+esc(w.contact_phone):''}</p>${w.hours?`<p>Ажиллах цаг: ${esc(w.hours)}</p>`:''}</section>`;}
+function cargoPickupWarehouse(o){const w=o.pickup_warehouse;if(!w?.address)return '';return `<section class="info-box"><h3>${esc(w.name)}</h3><p style="white-space:pre-line">${esc(w.address)}</p><p>Утас: ${esc(w.phone)}${w.contact_phone?' · '+esc(w.contact_phone):''}</p>${w.hours?`<p>Ажиллах цаг: ${esc(w.hours)}</p>`:''}${o.customer_action==='pickup'?cargoActionHtml(o):''}</section>`;}
+function cargoActionHtml(o){
+  let action=o.customer_action??o.action;
+  if(!Object.hasOwn(o,'customer_action')&&!Object.hasOwn(o,'action')&&o.status==='quoted'&&!o.paid&&!o.demo)action='initial';
+  if(action==='pickup'&&o.pickup_warehouse?.address){
+    const w=o.pickup_warehouse,url='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(w.address);
+    return `<a class="button outline cargo-map-action" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(w.name)}">Авах салбарын байршил харах</a>`;
+  }
+  if(!qpayEnabled)return '';
+  if(action==='initial'&&(!o.payment_due||Date.parse(o.payment_due)>Date.now()))return `<button type="button" class="button blue" data-invoice="${esc(o.id)}">Төлбөрөө үргэлжлүүлэх</button>`;
+  if(action==='freight')return `<button type="button" class="button blue" data-freight-invoice="${esc(o.id)}">Карго төлөх</button>`;
+  return '';
+}
+function cargoProgress(o){
+  if(o.status==='cancelled')return '';
+  const parts=o.shipment_parts||[];
+  if(parts.length){
+    if(!parts.some(p=>p.arrived!==undefined))return '';
+    const boxes=parts.every(p=>p.unit==='parcel');
+    const count=p=>boxes?(p.numbers?.length||p.quantity||0):1;
+    const total=parts.reduce((n,p)=>n+count(p),0),arrived=parts.reduce((n,p)=>n+(p.arrived?count(p):0),0);
+    return total?total+'-аас '+arrived+(boxes?' илгээмж':' хэсэг')+' авах салбарт ирсэн':'';
+  }
+  const p=o.parcel_progress;
+  return p?p.total+'-аас '+p.arrived+' илгээмж Эрээнд ирсэн':'';
+}
+function cargoShipmentHtml(o){
+  const summary=cargoProgress(o);
+  if(!summary)return '';
+  const parts=o.shipment_parts||[];
+  const rows=parts.length?parts.map(p=>{
+    const label=p.names?.join(' · ')||p.numbers?.join(', ')||p.id;
+    return `<div class="shipment-tracking-row"><strong>${esc(label)}${p.remainder?' · Үлдсэн хэсэг':''}</strong><p>${esc(orderStatusLabel(o,p.status))}${p.action==='pickup'?' · '+esc(p.pickup_warehouse?.name||'Авах салбар'):''}</p>${p.numbers?.length&&p.names?.length?`<small>${esc(p.numbers.join(', '))}</small>`:''}${p.billing?.finalized?`<p>Төлөх үлдэгдэл · ${money(p.billing.due)}</p>`:''}<div class="form-actions">${p.id===o.id?'':cargoActionHtml(p)+`<button class="text-button" type="button" data-server-order="${esc(p.id)}">Хэсгийг харах →</button>`}</div></div>`;
+  }):o.parcel_progress.parcels.map(p=>`<div class="shipment-tracking-row"><strong>${esc(p.names.join(' · ')||'Илгээмж')}</strong><p>${p.arrived?'Эрээнд ирсэн':'Эрээнд ирээгүй'} · ${esc(p.number)}</p></div>`);
+  return `<section class="order-tracking shipment-tracking"><h3>${esc(summary)}</h3>${rows.join('')}</section>`;
+}
 let cargoRequest=0;
 const cargoPageId=location.pathname.match(/^\/account\/orders\/(GS-[a-z0-9-]{3,45})\/?$/i)?.[1].toUpperCase();
 const cargoOrderHref=id=>'/account/orders/'+encodeURIComponent(id);
@@ -1732,7 +1768,7 @@ if(cargoPage){
   renderCargoPage('<p class="account-loading" role="status">Ачаалж байна…</p>');
 }
 const cargoNext=o=>o.cancel_reason==='payment_timeout'?'Төлбөрийн хугацаа дууссан тул автоматаар цуцлагдсан. Сагсаа дахин захиална уу.':o.payment_due&&o.status==='quoted'&&!o.paid?'Төлөх хугацаа: '+cargoDate(o.payment_due)+' хүртэл. Төлбөр орсны дараа нийлүүлэгчээс захиална.':o.status==='cancelled'?'Захиалга цуцлагдсан. Асуух зүйл байвал GOStore-той холбогдоно уу.':o.cargo?.issue_count?'Агуулах зөрүүг шалгаж байна.':o.cargo?.billing?.due&&o.cargo?.billing?.finalized?'Үлдэгдэл төлбөрөө төлөөд авах кодоо харна уу.':o.status==='ready_pickup'?'Авах кодоо агуулахын ажилтанд үзүүлнэ үү.':o.status==='out_for_delivery'?'Бараагаа авах үедээ хүргэгчид авах кодоо хэлнэ үү.':o.status==='erenhot_ready'?'Барааг багцалж дууссан. Агуулахаас илгээхийг хүлээж байна.':o.status==='erenhot_dispatched'?(o.warehouse_names?.erenhot||'Эрээн агуулах')+'-аас гарсан. Замын-Үүдээр дамжин '+(o.warehouse_names?.ulaanbaatar||'Улаанбаатар агуулах')+' руу хүргэнэ.':o.status==='quoted'?'Үнийн саналаа шалгаж төлбөрөө төлнө үү.':o.status==='completed'?'Барааг хүлээлгэн өгсөн.':'Дараагийн төлөв шинэчлэгдэхэд сайтын мэдэгдэлд харагдана.';
-const cargoGroup=o=>o.status==='cancelled'?'cancelled':o.status==='quoted'&&!o.paid?'payment':o.status==='completed'?'done':o.cargo?.billing?.finalized&&o.cargo.billing.due>0?'payment':['ready_pickup','ready_delivery','out_for_delivery'].includes(o.status)?'ready':'transit';
+const cargoGroup=o=>o.status==='cancelled'?'cancelled':o.status==='quoted'&&!o.paid?'payment':o.status==='completed'?'done':(o.customer_action==='freight'||o.shipment_parts?.some(p=>p.action==='freight'))?'payment':(['ready_pickup','ready_delivery','out_for_delivery'].includes(o.status)||o.shipment_parts?.some(p=>p.action==='pickup'))?'ready':'transit';
 
 
 async function viewServerOrder(id,requestInvoice=false,action=null){
@@ -1760,7 +1796,7 @@ async function viewServerOrder(id,requestInvoice=false,action=null){
     if((requestInvoice||action)&&document.querySelector('#modal[open] [data-payment-check]'))closeModal();
     const labels={goods_mnt:'Бараа',domestic_mnt:'Хятад доторх хүргэлт',service_mnt:'Үйлчилгээ',cargo_mnt:'Карго',delivery_mnt:'УБ хүргэлт'};
     const history=[{status:'new',at:o.created},...(o.history||[])];
-    renderCargoPage(`<div class="cargo-detail"><div class="cargo-detail-code"><strong>${esc(o.id)}</strong><button class="text-button" data-copy-cargo="${esc(o.id)}">Код хуулах</button></div><span class="cargo-status">${esc(orderStatusLabel(o))}</span><h3>${esc(o.title)}</h3><p class="cargo-next-step">${esc(cargoNext(o))}</p>${OrderTracking.html(o,{history:false})}${o.supplier?.image?`<img class="cargo-product" src="${esc(o.supplier.image)}" alt="${esc(o.title)}" referrerpolicy="no-referrer">`:''}${(o.type==='checkout'||o.shipment_parent)&&o.items?.length?`<ul class="cargo-items">${o.items.map(i=>`<li>${esc(i.name)} · ${esc(i.variant)} × ${i.qty}</li>`).join('')}</ul>`:`<p>${esc(o.supplier?.variant||o.variant||'')} ${o.supplier?.qty?'× '+o.supplier.qty:''}</p>`}${c.issue_count?'<div class="info-box">Агуулах зөрүү бүртгэсэн. Шалгалт дуусмагц явц шинэчлэгдэнэ.</div>':''}${cargoPickupWarehouse(o)}${!o.fulfillment&&o.fulfillment_request?.method==='delivery'?`<div class="info-box"><strong>Хүргэлтээр авна</strong><p>${esc(o.delivery_address||'')}</p><p>УБ хүргэлтийн төлбөрийг эцсийн тооцоонд нэмнэ.</p></div>`:''}${c.pickup_code?`<section class="pickup-pass"><h3>${(o.remaining_status||o.status)==='ready_pickup'?'Агуулахаас авах код':'Хүргэлт хүлээн авах код'}</h3><strong>${esc(c.pickup_code)}</strong>${code39(c.pickup_code)}<p>Бараагаа авах үедээ ажилтанд үзүүлнэ үү. Нэг удаа ашиглана.</p></section>`:''}<details ${["ready_pickup","out_for_delivery","completed"].includes(o.status)?"":"open"}><summary>Явцын түүх</summary><ol class="cargo-timeline">${history.map(h=>`<li><strong>${esc(orderStatusLabel(o,h.status))}</strong><small>${cargoDate(h.at)}</small></li>`).join('')}</ol></details>${cargoPhotosHtml(c.photos)}${o.type==='checkout'&&o.quote?`<details class="order-calculation" ${bill.finalized?'':'open'}><summary>${esc(commerceUI.calculationTitle)}</summary>${commerceUI.calculationHtml(o.quote,o.items||[],commerceUI.calculationTitle,'Захиалгын эхний төлбөр')}</details>`:''}<section class="cargo-bill">${bill.finalized&&o.quote?`<p>Урьдчилсан тооцоо: ${money(o.quote.total)} · Зөрүү: ${money(bill.total-o.quote.total)}</p>`:''}<h3>${bill.finalized?'Эцсийн тооцоо':o.type==='checkout'?'Урьдчилан төлөх дүн':'Урьдчилсан үнийн санал'}</h3>${Object.entries(labels).filter(([k])=>k in bill.breakdown).map(([k,v])=>`<div><span>${v}</span><strong>${k==='cargo_mnt'&&!bill.finalized&&o.quote?.cargo_later?'Салбарт ирэхэд бодит жингээр':k==='domestic_mnt'&&!bill.finalized&&o.quote?.domestic_later?'Салбарт ирэхэд бодит дүнгээр':money(bill.breakdown[k])}</strong></div>`).join('')}<div><span>Нийт</span><strong>${money(bill.total)}</strong></div><div><span>Төлсөн</span><strong>${money(bill.paid)}</strong></div><div class="cargo-total"><span>Үлдэгдэл</span><strong>${money(bill.due)}</strong></div>${bill.refund_due?`<p class="form-error">Илүү төлөлт ${money(bill.refund_due)}. Админ буцаалтыг тулгаж шалгана.</p>`:''}</section>${m?`<section><h3>Агуулахын хэмжилт</h3><p>${m.weight_kg} кг · ${m.length_cm?`${m.length_cm} × ${m.width_cm} × ${m.height_cm} см · `:''}${m.volume_m3} м³ · ${m.pieces} ширхэг</p></section>`:''}${o.fulfillment?`<p>Хүлээн авах: ${o.fulfillment.method==='pickup'?'Агуулахаас авах':'Хүргэлтээр авах'}</p>`:''}${o.payment_due&&o.invoice&&!o.paid&&o.status==='quoted'?'<p class="info-box" data-payment-countdown></p>':''}${!o.paid&&o.status==='quoted'&&(!o.payment_due||Date.parse(o.payment_due)>Date.now())?qpayPanel(o.invoice,o.id,o.amount):''}${bill.due>0?qpayPanel(c.freight_invoice,o.id,bill.due,true):''}<div class="form-actions"><button class="button outline" data-server-order="${esc(o.id)}">Төлөв шинэчлэх</button>${qpayEnabled&&!o.demo&&o.status==='quoted'&&!o.paid&&(!o.payment_due||Date.parse(o.payment_due)>Date.now())?`<button class="button blue" data-invoice="${esc(o.id)}">Эхний төлбөр · QPay</button>`:''}${qpayEnabled&&!o.demo&&bill.finalized&&bill.due>0?`<button class="button blue" data-freight-invoice="${esc(o.id)}">Үлдэгдэл төлөх · QPay</button>`:''}${qpayEnabled&&(o.invoice||c.freight_invoice)?`<button class="button outline" data-payment-check="${esc(o.id)}">Төлбөр шалгах</button>`:''}</div><a class="text-button" href="/account/orders">← Миний захиалга</a></div>`);
+    renderCargoPage(`<div class="cargo-detail"><div class="cargo-detail-code"><strong>${esc(o.id)}</strong><button class="text-button" data-copy-cargo="${esc(o.id)}">Код хуулах</button></div><span class="cargo-status">${esc(orderStatusLabel(o))}</span><h3>${esc(o.title)}</h3><p class="cargo-next-step">${esc(cargoNext(o))}</p>${cargoShipmentHtml(o)}${OrderTracking.html(o,{history:false,hideParts:!!cargoProgress(o)})}${o.supplier?.image?`<img class="cargo-product" src="${esc(o.supplier.image)}" alt="${esc(o.title)}" referrerpolicy="no-referrer">`:''}${(o.type==='checkout'||o.shipment_parent)&&o.items?.length?`<ul class="cargo-items">${o.items.map(i=>`<li>${esc(i.name)} · ${esc(i.variant)} × ${i.qty}</li>`).join('')}</ul>`:`<p>${esc(o.supplier?.variant||o.variant||'')} ${o.supplier?.qty?'× '+o.supplier.qty:''}</p>`}${c.issue_count?'<div class="info-box">Агуулах зөрүү бүртгэсэн. Шалгалт дуусмагц явц шинэчлэгдэнэ.</div>':''}${cargoPickupWarehouse(o)}${!o.fulfillment&&o.fulfillment_request?.method==='delivery'?`<div class="info-box"><strong>Хүргэлтээр авна</strong><p>${esc(o.delivery_address||'')}</p><p>УБ хүргэлтийн төлбөрийг эцсийн тооцоонд нэмнэ.</p></div>`:''}${c.pickup_code?`<section class="pickup-pass"><h3>${(o.remaining_status||o.status)==='ready_pickup'?'Агуулахаас авах код':'Хүргэлт хүлээн авах код'}</h3><strong>${esc(c.pickup_code)}</strong>${code39(c.pickup_code)}<p>Бараагаа авах үедээ ажилтанд үзүүлнэ үү. Нэг удаа ашиглана.</p></section>`:''}<details ${["ready_pickup","out_for_delivery","completed"].includes(o.status)?"":"open"}><summary>Явцын түүх</summary><ol class="cargo-timeline">${history.map(h=>`<li><strong>${esc(orderStatusLabel(o,h.status))}</strong><small>${cargoDate(h.at)}</small></li>`).join('')}</ol></details>${cargoPhotosHtml(c.photos)}${o.type==='checkout'&&o.quote?`<details class="order-calculation" ${bill.finalized?'':'open'}><summary>${esc(commerceUI.calculationTitle)}</summary>${commerceUI.calculationHtml(o.quote,o.items||[],commerceUI.calculationTitle,'Захиалгын эхний төлбөр')}</details>`:''}<section class="cargo-bill">${bill.finalized&&o.quote?`<p>Урьдчилсан тооцоо: ${money(o.quote.total)} · Зөрүү: ${money(bill.total-o.quote.total)}</p>`:''}<h3>${bill.finalized?'Эцсийн тооцоо':o.type==='checkout'?'Урьдчилан төлөх дүн':'Урьдчилсан үнийн санал'}</h3>${Object.entries(labels).filter(([k])=>k in bill.breakdown).map(([k,v])=>`<div><span>${v}</span><strong>${k==='cargo_mnt'&&!bill.finalized&&o.quote?.cargo_later?'Салбарт ирэхэд бодит жингээр':k==='domestic_mnt'&&!bill.finalized&&o.quote?.domestic_later?'Салбарт ирэхэд бодит дүнгээр':money(bill.breakdown[k])}</strong></div>`).join('')}<div><span>Нийт</span><strong>${money(bill.total)}</strong></div><div><span>Төлсөн</span><strong>${money(bill.paid)}</strong></div><div class="cargo-total"><span>Үлдэгдэл</span><strong>${money(bill.due)}</strong></div>${bill.refund_due?`<p class="form-error">Илүү төлөлт ${money(bill.refund_due)}. Админ буцаалтыг тулгаж шалгана.</p>`:''}</section>${m?`<section><h3>Агуулахын хэмжилт</h3><p>${m.weight_kg} кг · ${m.length_cm?`${m.length_cm} × ${m.width_cm} × ${m.height_cm} см · `:''}${m.volume_m3} м³ · ${m.pieces} ширхэг</p></section>`:''}${o.fulfillment?`<p>Хүлээн авах: ${o.fulfillment.method==='pickup'?'Агуулахаас авах':'Хүргэлтээр авах'}</p>`:''}${o.payment_due&&o.invoice&&!o.paid&&o.status==='quoted'?'<p class="info-box" data-payment-countdown></p>':''}${!o.paid&&o.status==='quoted'&&(!o.payment_due||Date.parse(o.payment_due)>Date.now())?qpayPanel(o.invoice,o.id,o.amount):''}${bill.due>0?qpayPanel(c.freight_invoice,o.id,bill.due,true):''}<div class="form-actions"><button class="button outline" data-server-order="${esc(o.id)}">Төлөв шинэчлэх</button>${qpayEnabled&&!o.demo&&o.status==='quoted'&&!o.paid&&(!o.payment_due||Date.parse(o.payment_due)>Date.now())?`<button class="button blue" data-invoice="${esc(o.id)}">Төлбөрөө үргэлжлүүлэх</button>`:''}${qpayEnabled&&!o.demo&&bill.finalized&&bill.due>0?`<button class="button blue" data-freight-invoice="${esc(o.id)}">Карго төлөх</button>`:''}${qpayEnabled&&(o.invoice||c.freight_invoice)?`<button class="button outline" data-payment-check="${esc(o.id)}">Төлбөр шалгах</button>`:''}</div><a class="text-button" href="/account/orders">← Миний захиалга</a></div>`);
     cargoPage.querySelectorAll('[data-cargo-photo]').forEach(async img=>{try{const res=await fetch('/api/index.php?action=order-photo',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':shopCsrf},body:JSON.stringify({...r,photo:img.dataset.cargoPhoto})});if(!res.ok)throw Error();const blob=await res.blob();if(!img.isConnected)return;const url=URL.createObjectURL(blob);img.onload=()=>URL.revokeObjectURL(url);img.onerror=()=>URL.revokeObjectURL(url);img.src=url;}catch{img.alt='Зургийг ачаалж чадсангүй. Төлөв шинэчилж дахин оролдоно уу.';}});
     watchOrderPayment(o,cargoPage);
     watchCargoPayment(r,o,request,cargoPage.querySelector('.cargo-detail'));
@@ -2100,7 +2136,7 @@ window.productCompare=(()=>{
   function renderOrders(){
     const counts=Object.fromEntries(Object.keys(groups).map(k=>[k,k==='all'?orders.length:orders.filter(o=>cargoGroup(o)===k).length]));
     const rows=orders.filter(o=>(filter==='all'||cargoGroup(o)===filter)&&(!query||(o.id+' '+o.title).toLowerCase().includes(query.toLowerCase())));
-    content().innerHTML=`<h2>${sections.orders}</h2><div class="account-tabs-row" role="tablist" aria-label="Захиалгын төлөв">${Object.entries(groups).map(([k,v])=>`<button type="button" role="tab" data-account-filter="${k}" aria-selected="${k===filter}">${esc(v)}<span>${counts[k]}</span></button>`).join('')}</div><label class="field account-search">Код эсвэл барааны нэрээр хайх<input id="account-order-search" value="${esc(query)}" placeholder="GS-A1B2C3" autocomplete="off"></label><div class="account-orders">${rows.length?rows.map(o=>`<article class="cargo-card account-order"><div><span class="cargo-code">${esc(o.id)}</span><span class="cargo-status">${esc(orderStatusLabel(o))}</span></div><h3>${esc(o.title)}</h3><p class="tracking-list-location">${esc(OrderTracking.state(o).location)}</p><p>${esc(cargoNext(o))}</p><div class="cargo-card-footer"><small>${cargoDate(o.created,true)}${o.amount?' · '+money(o.amount):''}</small><span class="account-order-actions">${cargoGroup(o)==='payment'&&o.status==='quoted'&&!o.paid&&qpayEnabled?`<button class="button blue" data-invoice="${esc(o.id)}">Төлөх</button>`:''}<a class="text-button" href="${esc(cargoOrderHref(o.id))}" data-server-order="${esc(o.id)}">Дэлгэрэнгүй →</a></span></div></article>`).join(''):empty(orders.length?'Тохирох захиалга алга':'Захиалга олдсонгүй',orders.length?'Өөр төлөв эсвэл кодоор хайна уу.':'Танд одоогоор захиалга байхгүй байна.',orders.length?'':'<a class="button blue" href="/products">Бараа үзэх</a>')}</div>${claimable.length?`<details class="account-card"><summary>Энэ хөтчийн хүсэлтийг бүртгэлдээ холбох</summary>${claimable.map(o=>`<p>${esc(o.id)} <button class="text-button" data-claim-order="${esc(o.id)}">Холбох</button></p>`).join('')}</details>`: ''}${state.drafts.length?'<button class="text-button" data-action="drafts">Хадгалсан ноорог харах</button>':''}`;
+    content().innerHTML=`<h2>${sections.orders}</h2><div class="account-tabs-row" role="tablist" aria-label="Захиалгын төлөв">${Object.entries(groups).map(([k,v])=>`<button type="button" role="tab" data-account-filter="${k}" aria-selected="${k===filter}">${esc(v)}<span>${counts[k]}</span></button>`).join('')}</div><label class="field account-search">Код эсвэл барааны нэрээр хайх<input id="account-order-search" value="${esc(query)}" placeholder="GS-A1B2C3" autocomplete="off"></label><div class="account-orders">${rows.length?rows.map(o=>`<article class="cargo-card account-order"><div><span class="cargo-code">${esc(o.id)}</span><span class="cargo-status">${esc(orderStatusLabel(o))}</span></div><h3>${esc(o.title)}</h3><p class="tracking-list-location">${esc(OrderTracking.state(o).location)}</p><p>${esc(cargoNext(o))}</p>${cargoProgress(o)?`<p class="order-arrival-progress">${esc(cargoProgress(o))}</p>`:''}<div class="cargo-card-footer"><small>${cargoDate(o.created,true)}${o.amount?' · '+money(o.amount):''}</small><span class="account-order-actions">${cargoActionHtml(o)}<a class="text-button" href="${esc(cargoOrderHref(o.id))}" data-server-order="${esc(o.id)}">Дэлгэрэнгүй →</a></span></div></article>`).join(''):empty(orders.length?'Тохирох захиалга алга':'Захиалга олдсонгүй',orders.length?'Өөр төлөв эсвэл кодоор хайна уу.':'Танд одоогоор захиалга байхгүй байна.',orders.length?'':'<a class="button blue" href="/products">Бараа үзэх</a>')}</div>${claimable.length?`<details class="account-card"><summary>Энэ хөтчийн хүсэлтийг бүртгэлдээ холбох</summary>${claimable.map(o=>`<p>${esc(o.id)} <button class="text-button" data-claim-order="${esc(o.id)}">Холбох</button></p>`).join('')}</details>`: ''}${state.drafts.length?'<button class="text-button" data-action="drafts">Хадгалсан ноорог харах</button>':''}`;
   }
   function renderAddresses(addresses){
     const form=a=>`<form id="account-address-form" class="account-form account-card" data-id="${esc(a?.id||'')}"><h3>${a?'Хаяг засах':'Шинэ хаяг'}</h3><div class="form-grid"><label class="field">Нэр (жишээ: Гэр, Ажил)<input name="label" value="${esc(a?.label||'')}" maxlength="40" placeholder="Гэр"></label><label class="field">Хүлээн авагч<input name="recipient" value="${esc(a?.recipient||customerAccount.user.name)}" maxlength="100" autocomplete="name" required></label><label class="field">Утас<input name="phone" value="${esc(a?.phone||customerAccount.user.phone)}" type="tel" maxlength="25" autocomplete="tel" required></label><label class="field full">Хаяг<textarea name="address" maxlength="500" autocomplete="street-address" placeholder="Дүүрэг, хороо, байр, орц, тоот" required>${esc(a?.address||'')}</textarea></label><label class="check full"><input type="checkbox" name="is_default" ${a?.is_default||!addresses.length?'checked':''}> Үндсэн хаяг болгох</label></div><p class="form-error" data-account-error role="alert"></p><div class="form-actions"><button class="button blue" type="submit">Хадгалах</button><button class="button outline" type="button" data-address-cancel>Болих</button></div></form>`;
@@ -2379,6 +2415,59 @@ window.mountProductReviews=(root,product)=>{
  section.innerHTML='<h2>Үнэлгээ, сэтгэгдэл</h2><p role="status">Сэтгэгдэл ачаалж байна…</p>';load(true);
 };
 ;
+/* ==== gostoremn/src/lib/product-choice.js ==== */
+'use strict';
+(function () {
+  function properties(label) {
+    return String(label || '').split(' / ').flatMap(part => {
+      const match = part.match(/^([^:：]+)[:：]\s*(.+)$/);
+      return match ? [{ name: match[1].trim(), value: match[2].trim() }] : [];
+    });
+  }
+
+  function packCount(attributes) {
+    for (const { name, value } of attributes) {
+      const packProperty = /^(?:pack size|pack count|items per pack|pieces per pack|package quantity|quantity per pack|packaging quantity|包装数量|每包数量|每盒数量|每套件数|багцын (?:тоо|ширхэг))$/iu.test(name.trim());
+      const text = value.trim();
+      const match = packProperty
+        ? text.match(/^(\d{1,4})(?:\s*(?:pcs\.?|pieces?|ш(?:ирхэг)?|件|个|只|片))?(?:\s*(?:\/\s*(?:pack|box|包|盒|套)))?$/iu)
+        : text.match(/^pack of (\d{1,4})$/iu) || text.match(/^(\d{1,4})\s*(?:pcs\.?|pieces?|件|个|只|片)\s*\/\s*(?:pack|set|包|盒|套)$/iu);
+      if (match && Number(match[1]) > 0) return Number(match[1]);
+    }
+    return null;
+  }
+
+  function guide(product) {
+    if (!product) return [];
+    const options = (product.variants || []).flatMap(variant => properties(variant.label).concat(properties(variant.original_label)));
+    const context = [product.name, product.original_name, ...(product.category_path || [])].join(' ');
+    if (options.some(a => /shoe size|foot length|鞋码|脚长|гутлын размер/iu.test(a.name)) ||
+      /\b(?:shoes?|boots?|sneakers?|sandals?|slippers?|loafers?|footwear)\b|鞋|靴|гутал|шаахай/iu.test(context)) {
+      return ['Цаасан дээр бүтэн гишгээд өсгийн араас хамгийн урт хуруу хүртэл хэмжинэ.',
+        'Хоёр хөлөө хэмжиж, их утгыг нийлүүлэгчийн хүснэгттэй см-ээр тулгаарай.'];
+    }
+    if (/\b(?:clothing|apparel|dress(?:es)?|pants|trousers|jeans|shirts?|sweaters?|jackets?|coats?|hoodies?|skirts?|shorts?|blouses?|tops?|suits?)\b|连衣裙|上衣|裤|衬衫|外套|毛衣|хувцас|даашинз|цамц|өмд|банзал|хүрэм/iu.test(context)) {
+      return ['Зөөлөн метрээр цээжний хамгийн өргөн хэсэг, бэлхүүс, ташааны тойргоо хэмжинэ.',
+        'Метрээ чангалалгүй, хэмжсэн см-ээ нийлүүлэгчийн хүснэгттэй тулгаарай.'];
+    }
+    return [];
+  }
+
+  function facts(product, variant, stale = false) {
+    const selected = typeof variant === 'string' ? properties(variant) : properties(variant?.label).concat(properties(variant?.original_label));
+    let pieces = packCount(selected);
+    if (pieces === null && !product?.variants?.some(v => v && typeof v === 'object' && packCount(properties(v.label).concat(properties(v.original_label))) !== null)) pieces = packCount(product?.attributes || []);
+    return {
+      pack: pieces !== null && pieces > 1 ? `1 багцад ${pieces} ширхэг` : pieces === 1 ? '1 нэгжид 1 ширхэг' : '',
+      stock: !variant || typeof variant === 'string' ? '' : stale || variant.stock == null ? 'Нөөцийг дахин шалгана' : variant.stock === 0 ? 'Нөөц дууссан' : `Үлдэгдэл: ${variant.stock} нэгж`,
+    };
+  }
+
+  const choice = { facts, guide };
+  if (typeof module !== 'undefined' && module.exports) module.exports = choice;
+  else window.ProductChoice = choice;
+})();
+;
 /* ==== product-page.js ==== */
 'use strict';
 (()=>{
@@ -2405,7 +2494,9 @@ window.mountProductReviews=(root,product)=>{
     document.querySelector('#pd-unit-price').textContent=value.price==null?'Үнэ тодорхойгүй':money(supplier?Math.ceil(value.price*rate):value.price);
     document.querySelector('#pd-original-price').innerHTML=supplier?supplierPromotionHtml(product,value.price==null?null:Math.ceil(value.price*rate),value.variant?.card_discount??null,true):'';
     document.querySelector('#pd-total').textContent=value.valid?money(supplier?Math.ceil(Number((value.price*value.qty*rate).toFixed(8))):value.price*value.qty):'Хувилбараа шалгана уу';
-    document.querySelector('#pd-stock').textContent=value.stock==null?'Үлдэгдлийг захиалгын үед баталгаажуулна':`Үлдэгдэл: ${value.stock}ш`;
+    const choice=window.ProductChoice.facts(product,value.variant,details.stale);
+    root.querySelector('#pd-stock').textContent=choice.stock||(value.stock==null?'Үлдэгдлийг захиалгын үед баталгаажуулна':`Үлдэгдэл: ${value.stock} нэгж`);
+    const pack=root.querySelector('#pd-pack');pack.textContent=choice.pack;pack.hidden=!choice.pack;
     document.querySelector('#pd-selection-error').textContent=value.valid?'':`Хувилбар, тоо ширхэг болон үлдэгдлээ шалгана уу. Хамгийн багадаа ${supplier?product.min_qty:1} ширхэг, нэг удаад ${supplier?product.step:1} ширхэгээр нэмнэ.`;
     root.querySelector('[data-pd-delta="-1"]').disabled=value.qty<=Number(root.querySelector('#pd-qty').min);
     root.querySelector('[data-pd-delta="1"]').disabled=value.qty+Number(root.querySelector('#pd-qty').step)>Math.min(Number(root.querySelector('#pd-qty').max),value.stock??Infinity);
@@ -2526,7 +2617,7 @@ window.mountProductReviews=(root,product)=>{
     return `<section class="pd-shipping-tools" aria-label="Хүргэлтийн тооцоо"><h3>Хүргэлтийн зардлаа шалгах</h3>${native?`<div class="pd-domestic"><strong>Нийлүүлэгч → Эрээн агуулах</strong><p>Барааны хүргэлтийн лавлах үнийг шалгана. Сонголт, тоо ширхэг, нэг дэлгүүрийн нийлүүлсэн захиалгын эцсийн дүнг төлөхийн өмнө дахин тооцно.</p><button type="button" class="button outline" data-pd-logistics>Эрээн хүртэлх үнэ шалгах</button><output data-pd-logistics-result aria-live="polite"></output></div>`:''}<p class="pd-muted">${Number(p.weight_kg)>0?`Нийлүүлэгчийн лавлах жин: ${esc(p.weight_kg)} кг. Савласан нийт жин өөр байж болно.`:'Нийлүүлэгч савласан жин, хэмжээс мэдээлээгүй. Агуулахад ирэхэд хэмжиж, «Миний захиалга» хэсэгт харуулна.'}</p>${commerceUI.calculator(details.shipping)}</section>`;
   }
   function render(){
-    const p=product,variants=p.variants;
+    const p=product,variants=p.variants,guide=window.ProductChoice.guide(p);
     const available=supplier?variants.filter(v=>v.cny>0&&(v.stock===null||v.stock>=product.min_qty)).sort((a,b)=>(a.stock===null)-(b.stock===null)||a.cny-b.cny)[0]?.id:variants[0];
     images=supplier?[...new Set([...(p.images?.length?p.images:p.image?[p.image]:[]),...variants.map(v=>v.image).filter(Boolean)])]:['/assets/'+p.image+'.jpg'];
     document.title=p.name+' · GOStore';
@@ -2544,7 +2635,7 @@ window.mountProductReviews=(root,product)=>{
     ${!supplier&&p.demo?'<p class="pd-warning">Жишээ бараа · Бодит худалдааны санал биш.</p>':''}
     ${supplier&&details.stale?'<div class="pd-warning" role="alert">Барааны үнэ, худалдаалах нөхцөлийг дахин шалгах шаардлагатай. Одоогоор захиалах боломжгүй байна.<br><button type="button" class="text-button" data-pd-retry>Мэдээлэл шинэчлэх ↻</button></div>':supplier&&!p.sellable?'<div class="pd-warning" role="alert">Нийлүүлэгч энэ барааг одоогоор худалдаалахгүй байна. Төстэй бараанаас сонгоно уу.</div>':''}
     ${supplier&&p.brand_id?productOffersHtml(p,details.stale):''}
-    <form id="pd-options">${supplier?`<fieldset class="pd-variant-list" data-variants-collapsed><legend>Өнгө / хэмжээ / загвар <small>${variants.length} хувилбар</small></legend>${variants.map(v=>{const off=(v.stock!==null&&v.stock<product.min_qty)||v.cny===null;return `<label class="pd-variant${off?' off':''}"><input type="radio" name="variant" value="${esc(v.id)}" ${v.id===available?'checked':''} ${off?'disabled':''} required>${/^https:\/\//i.test(v.image||p.image||'')?`<img ${supplierImageAttrs(v.image||p.image,80)} alt="" loading="lazy" fetchpriority="low" referrerpolicy="no-referrer">`:'<span class="pd-variant-noimg"></span>'}<span class="pd-variant-name">${esc(v.label)}</span><span class="pd-variant-side"><b>${v.cny>0?money(Math.ceil(v.cny*(details.shipping?.cny_rate||0))):'—'}</b><small>${v.stock===0?'Дууссан':v.stock==null?'':'Үлд: '+v.stock+'ш'}</small></span></label>`;}).join('')}</fieldset>${variants.length>4?'<button type="button" class="text-button pd-variants-toggle" data-variants-toggle aria-expanded="false">Бүх хувилбарыг харах ('+variants.length+')</button>':''}`:`<label class="field">Өнгө / хэмжээ / загвар<select name="variant" required>${variants.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label>`}
+    <form id="pd-options">${supplier?`<fieldset class="pd-variant-list" data-variants-collapsed><legend>Өнгө / хэмжээ / загвар <small>${variants.length} хувилбар</small></legend>${variants.map(v=>{const off=(v.stock!==null&&v.stock<product.min_qty)||v.cny===null;return `<label class="pd-variant${off?' off':''}"><input type="radio" name="variant" value="${esc(v.id)}" ${v.id===available?'checked':''} ${off?'disabled':''} required>${/^https:\/\//i.test(v.image||p.image||'')?`<img ${supplierImageAttrs(v.image||p.image,80)} alt="" loading="lazy" fetchpriority="low" referrerpolicy="no-referrer">`:'<span class="pd-variant-noimg"></span>'}<span class="pd-variant-name">${esc(v.label)}</span><span class="pd-variant-side"><b>${v.cny>0?money(Math.ceil(v.cny*(details.shipping?.cny_rate||0))):'—'}</b><small>${details.stale?'':v.stock===0?'Дууссан':v.stock==null?'':'Үлд: '+v.stock}</small></span></label>`;}).join('')}</fieldset>${variants.length>4?'<button type="button" class="text-button pd-variants-toggle" data-variants-toggle aria-expanded="false">Бүх хувилбарыг харах ('+variants.length+')</button>':''}`:`<label class="field">Өнгө / хэмжээ / загвар<select name="variant" required>${variants.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label>`}
     <div class="pd-quantity-row"><label for="pd-qty">Тоо ширхэг</label><div class="pd-quantity"><button type="button" data-pd-delta="-1" aria-label="Тоо бууруулах">−</button><input id="pd-qty" name="qty" type="number" inputmode="numeric" min="${supplier?p.min_qty:1}" step="${supplier?p.step:1}" max="${supplier?9999:99}" value="${supplier?p.min_qty:1}" required><button type="button" data-pd-delta="1" aria-label="Тоо нэмэх">+</button></div></div><p class="pd-muted" id="pd-stock"></p><p class="pd-muted">${esc(commerceUI.unitHelp)}</p><p class="form-error" id="pd-selection-error" role="alert"></p>
     <div class="pd-buybar"><div><small>Барааны үнэ · карго тусдаа</small><strong id="pd-total"></strong><span id="pd-selected-label" class="pd-selected-label"></span></div>${supplier?`<button type="button" class="button outline pd-add" data-pd-add aria-label="Сагсанд нэмэх" title="Сагсанд нэмэх">${icon('cart-add')}<span>Сагслах</span></button>`:''}<button class="button blue pd-buy" type="submit" data-pd-submit>${supplier?'Худалдан авах':'Сагсанд нэмэх'}</button></div></form>
     ${supplier?shippingTools(p):''}<div class="pd-assurance"><a href="/help#delivery">Хүргэлт, тариф</a><a href="/help#returns">Гэмтэл, буцаалтын хүсэлт</a><a href="/help#cancellation">Цуцлах нөхцөл</a></div><div class="pd-delivery">${icon('truck')}<div><strong>Эрээн → Замын-Үүд → Улаанбаатар</strong><p>${supplier?esc(commerceUI.paymentText(details.shipping)):'Бараа, хүргэлтийн дүн баталгаажсаны дараа төлнө.'}</p><p>${esc(commerceUI.timingText())}</p></div></div>
@@ -2553,12 +2644,17 @@ window.mountProductReviews=(root,product)=>{
     <nav class="pd-section-links" aria-label="Барааны мэдээлэл"><a href="#pd-reviews">Үнэлгээ, сэтгэгдэл</a><a href="#pd-description">Тайлбар</a><a href="#pd-shipping">Хүргэлт</a></nav>
     <div class="pd-details"><section id="pd-description"><span class="section-kicker">БАРААНЫ ТУХАЙ</span><h2>Дэлгэрэнгүй тайлбар</h2><p class="pd-description">${esc(p.description||(p.description_images?.length?'Дэлгэрэнгүй мэдээллийг доорх зургаас үзнэ үү.':'Нийлүүлэгч дэлгэрэнгүй тайлбар оруулаагүй байна.'))}</p>${supplier?mediaInfo(p):''}</section>
     <section id="pd-shipping"><h2>Хүргэлт ба төлбөр</h2><div class="pd-steps"><div><b>01</b><strong>Сонголтоо батлах</strong><p>Өнгө, хэмжээ, тоо ширхэгээ сонгоно.</p></div><div><b>02</b><strong>${supplier?'QPay-ээр төлөх':'Үнийн санал авах'}</strong><p>${supplier?esc(commerceUI.paymentText(details.shipping))+' QPay нэхэмжлэл гарснаас хойш 15 минутын дотор төлнө.':'Бараа, хүргэлтийн дүн баталгаажсаны дараа QPay-ээр төлнө.'}</p></div><div><b>03</b><strong>Ачаагаа хянах</strong><p>Өөрийн GS кодоор «Миний захиалга» хэсгээс явцыг харна.</p></div></div></section></div>`;
+    const backstock=root.querySelector('#pd-stock');
+    backstock.setAttribute('role','status');
+    backstock.insertAdjacentHTML('afterend',`<p id="pd-pack" class="pd-pack" hidden></p>${guide.length?`<details class="pd-measure-guide"><summary>Хэмжээгээ см-ээр хэмжих</summary><ol>${guide.map(line=>`<li>${esc(line)}</li>`).join('')}</ol></details>`:''}`);
     const descriptionPhotos=root.querySelector('.pd-description-photos');
     descriptionPhotos?.addEventListener('toggle',()=>{if(descriptionPhotos.open)descriptionPhotos.querySelectorAll('[data-description-src]').forEach(img=>{img.src=img.dataset.descriptionSrc;delete img.dataset.descriptionSrc;});});
     window.mountProductReviews(root,p);
     if(supplier)recommendations(p);
     root.querySelector('[data-variants-toggle]')?.addEventListener('click',e=>{const field=root.querySelector('.pd-variant-list'),collapsed=field.toggleAttribute('data-variants-collapsed');e.currentTarget.setAttribute('aria-expanded',String(!collapsed));e.currentTarget.textContent=collapsed?'Бүх хувилбарыг харах ('+variants.length+')':'Хувилбаруудыг хураах';});
     update();
+    const selectedPhoto=images.indexOf(selection()?.variant?.image);
+    if(selectedPhoto>0)gallery(selectedPhoto);
   }
   async function load(){
     const preview=supplier?window.supplierApi.previewProduct?.(id):null;
@@ -2585,7 +2681,7 @@ window.mountProductReviews=(root,product)=>{
     finally{clearTimeout(timer);}
   });
   root.addEventListener('input',e=>{if(e.target.closest('#pd-options'))update();});
-  root.addEventListener('change',e=>{if(e.target.closest('#pd-options')){update();if(supplier&&e.target.name==='variant'){const image=selection()?.variant?.image,index=images.indexOf(image);if(index>=0)gallery(index);}}});
+  root.addEventListener('change',e=>{if(e.target.closest('#pd-options')){update();if(supplier&&e.target.name==='variant'){const image=selection()?.variant?.image,index=images.indexOf(image);if(images.length)gallery(Math.max(index,0));}}});
   root.addEventListener('submit',e=>{if(e.target.id!=='pd-options')return;e.preventDefault();const value=selection();if(!value?.valid)return; if(supplier){if(details.stale||!product.sellable)return;taobaoCart.buyNow(product,value.variant,value.qty);}else addToCart(id,value.variant,value.qty);});
   root.addEventListener('click',async e=>{
     const b=e.target.closest('button');if(!b)return;

@@ -52,11 +52,16 @@ function logistics_notify(array $o,?array $old): void {
         db()->prepare('INSERT INTO order_notifications (order_id,kind,message,created,read_at) VALUES (?,?,?,?,NULL)')->execute([$o['id'],$kind,$message,gmdate('c')]);
     }
 }
+function logistics_pickup_code(array $o,array $billing): ?string {
+    if(!in_array($o['status'],['ready_pickup','out_for_delivery'],true)||!$billing['finalized']||
+        $billing['due']||$billing['refund_due']||logistics_open_issues($o))return null;
+    return $o['pickup_code']??null;
+}
 function logistics_public(array $o): array {
     $l=logistics_state($o);
     $result=['measurement'=>$l['measurement']??null,'photos'=>array_map(fn($p)=>array_merge(array_intersect_key($p,array_flip(['id','at','location'])),['warehouse_name'=>warehouse_profile($p['location'])['name']]),$l['photos']),'issue_count'=>count(array_filter($l['issues'],fn($i)=>$i['state']==='open'))];
     $result['billing']=settlement_summary($o);
-    if(in_array($o['status'],['ready_pickup','out_for_delivery'],true)&&$result['billing']['finalized']&&!$result['billing']['due']&&!$result['billing']['refund_due']&&!logistics_open_issues($o))$result['pickup_code']=$o['pickup_code']??null;
+    if($code=logistics_pickup_code($o,$result['billing']))$result['pickup_code']=$code;
     if(isset($o['freight']['invoice']))$result['freight_invoice']=array_intersect_key($o['freight']['invoice'],array_flip(['state','qr_image','urls']));
     return $result;
 }

@@ -5,7 +5,7 @@ const base = process.env.EXPO_TEST_URL || 'http://localhost:8086';
 assert.match(base, /^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
 const image = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="#f3eee7"/><rect x="110" y="70" width="180" height="270" rx="45" fill="#79644b"/></svg>');
 const product = id => ({ id, name: id === 'tb-123456' ? 'Everyday Travel Backpack with Multiple Compartments and Adjustable Shoulder Straps' : 'Compact Travel Organizer', image, images: [image], mnt: 25000, cny: 50, min_qty: 1, step: 1, sellable: true, vendor_name: 'Travel Shop', shop_rating: id === 'tb-123456' ? 4.8 : null,
-  variants: [{ id: 'black', label: 'Black / Large', cny: 50, stock: 10 }], attributes: Array.from({ length: 8 }, (_, i) => ({ name: i === 0 ? 'Material' : 'Specification ' + i, value: i === 0 ? 'Canvas' : 'Value ' + i })) });
+  variants: [{ id: 'black', label: 'Black / Large', cny: 50, stock: 10 }], attributes: Array.from({ length: 8 }, (_, i) => ({ name: i === 0 ? 'Material' : i === 1 ? 'Pack size' : 'Specification ' + i, value: i === 0 ? 'Canvas' : i === 1 ? '3 pieces' : 'Value ' + i })) });
 (async () => {
   fs.mkdirSync('output/mobile-product', { recursive: true });
   const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
@@ -20,6 +20,7 @@ const product = id => ({ id, name: id === 'tb-123456' ? 'Everyday Travel Backpac
       if (action === 'customer-me') data.customer = null;
       else if (action === 'catalog') Object.assign(data, { customer: null, shipping: { cny_rate: 500 }, qpay: true });
       else if (action === 'supplier-product') data.product = product(url.searchParams.get('id'));
+      else if (action === 'product-reviews') { status = 503; data.error = 'Review fixture unavailable'; }
       else if (action === 'supplier-recommend') {
         if (failRecommendations) { status = 503; data.error = 'Recommendation fixture error'; }
         else {
@@ -43,8 +44,8 @@ const product = id => ({ id, name: id === 'tb-123456' ? 'Everyday Travel Backpac
     await page.screenshot({ path: 'output/mobile-product/overview.png' });
     await page.getByRole('tab', { name: 'Үнэлгээ', exact: true }).click();
     await page.getByText('Дэлгүүрийн үнэлгээ', { exact: true }).waitFor();
-    await page.waitForTimeout(400);
-    assert.ok(await page.getByTestId('product-reviews').innerText().then(t => t.includes('4.8') && t.includes('одоогоор харуулах боломжгүй')));
+    await page.getByText('Review fixture unavailable',{exact:true}).waitFor();
+    assert.ok((await page.getByTestId('product-reviews').innerText()).includes('4.8'));
     await page.screenshot({ path: 'output/mobile-product/reviews.png' });
     await page.getByRole('tab', { name: 'Үзүүлэлт', exact: true }).click();
     assert.ok(await page.getByTestId('product-fact').count() <= 4);
@@ -76,7 +77,9 @@ const product = id => ({ id, name: id === 'tb-123456' ? 'Everyday Travel Backpac
     await page.getByRole('tab', { name: 'Үнэлгээ', exact: true }).click();
     assert.ok(!(await page.getByTestId('product-reviews').last().innerText()).includes('Дэлгүүрийн үнэлгээ'), 'Missing seller rating is never fabricated');
     await page.getByRole('button', { name: 'Сагсанд нэмэх', exact: true }).click();
-    await page.getByRole('button', { name: 'Black / Large · ¥50', exact: true }).click();
+    await page.getByRole('button', { name: 'Black / Large · ¥50 · Үлд 10', exact: true }).click();
+    await page.getByText('Үлдэгдэл: 10 нэгж', { exact: true }).last().waitFor();
+    await page.getByText('1 багцад 3 ширхэг', { exact: true }).last().waitFor();
     const add = page.getByRole('button', { name: 'Сагсанд нэмэх', exact: true }).last();
     await add.click();
     await page.getByText('Сагсанд нэмэгдлээ ✓', { exact: true }).waitFor();

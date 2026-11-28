@@ -1,18 +1,18 @@
 import { usePalette, type Palette } from "@/lib/palette";
 import { useCallback, useRef, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { api } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import type { Order } from "@/lib/types";
-import { statusName, dateText, matchesOrderFilter, orderFilters, type OrderFilter } from "@/lib/orders";
+import { statusName, dateText, matchesOrderFilter, orderFilters, orderAction, orderActionTitle, pickupMap, shipmentProgress, type OrderFilter } from "@/lib/orders";
 import { Page, Button, Busy, ErrorBox, money } from "@/components/ui";
 import { Icon, IconButton } from "@/components/shop-ui";
 import { EmptyState } from "@/components/account-ui";
 function Orders({ initialFilter }: { initialFilter: OrderFilter }) {
   const colors = usePalette();
   const styles = createStyles(colors);
-  const { customer, ready, error: bootError, refresh } = useStore();
+  const { customer, ready, error: bootError, refresh, qpay } = useStore();
   const [orders, setOrders] = useState<Order[]>([]);
   const [filter, setFilter] = useState<OrderFilter>(initialFilter);
   const [more, setMore] = useState(false);
@@ -54,23 +54,31 @@ function Orders({ initialFilter }: { initialFilter: OrderFilter }) {
     </ScrollView>
     <ErrorBox message={error} retry={() => void load()} />
     {visible.map(o => {
-      const terminal = ["completed", "cancelled"].includes(o.status);
-      return <Pressable key={o.id} accessibilityRole="button" accessibilityLabel={o.id + ", " + statusName(o.status) + ", дэлгэрэнгүй"}
-        onPress={() => router.push({ pathname: "/order/[id]", params: { id: o.id } })}
-        style={({ pressed }) => [styles.order, { opacity: pressed ? 0.75 : 1 }]}>
+      const action = orderAction(o);
+      const map = action === "pickup" ? pickupMap(o.pickup_warehouse) : "";
+      const pay = action === "initial" && (qpay || o.invoice?.state === "ready") ? action
+        : action === "freight" && (qpay || o.cargo?.freight_invoice?.state === "ready") ? action : null;
+      const progress = shipmentProgress(o);
+      return <View key={o.id} style={styles.order}>
         <View style={styles.orderTop}><Text style={styles.orderId}>{o.id}</Text>
           <View style={[styles.status, o.status === "completed" && { backgroundColor: colors.successSurface }]}>
             <Text style={[styles.statusText, o.status === "completed" && { color: colors.success }]}>{statusName(o.status)}</Text>
           </View>
         </View>
         <Text numberOfLines={2} style={styles.product}>{o.title || "Таны захиалга"}</Text>
+        {!!progress && <Text style={styles.detailText}>{progress}</Text>}
         <Text style={styles.muted}>{dateText(o.created)}</Text>
         <View style={styles.orderBottom}>
           <View style={{ gap: 4, flex: 1, minWidth: 0 }}><Text style={styles.amount}>{o.type === "forwarding" ? o.cargo?.billing?.finalized ? money(o.cargo.billing.total) : "Тооцоо хүлээж байна" : money(o.amount)}</Text>
             <Text style={{ fontSize: 12, color: o.paid ? colors.success : colors.muted }}>{o.type === "forwarding" ? "Өөрөө худалдан авсан бараа" : o.paid ? "Төлбөр төлсөн" : "Төлбөр төлөөгүй"}</Text></View>
-          <View style={styles.detail}><Text style={styles.detailText}>{!o.paid && !terminal ? "Төлбөр харах" : "Дэлгэрэнгүй"}</Text><Icon name="chevron" size={16} color={colors.accentText} /></View>
+          <Pressable accessibilityRole="button" accessibilityLabel={o.id + ", дэлгэрэнгүй"} style={styles.detail}
+            onPress={() => router.push({ pathname: "/order/[id]", params: { id: o.id } })}>
+            <Text style={styles.detailText}>Дэлгэрэнгүй</Text><Icon name="chevron" size={16} color={colors.accentText} />
+          </Pressable>
         </View>
-      </Pressable>;
+        {pay && <Button title={orderActionTitle[pay]} onPress={() => router.push({ pathname: "/order/[id]", params: { id: o.id, pay } })} />}
+        {!!map && <Button title={orderActionTitle.pickup} secondary onPress={() => void Linking.openURL(map).catch(() => setError("Газрын зураг нээж чадсангүй."))} />}
+      </View>;
     })}
     {busy && !loaded && <Busy />}
     {loaded && !busy && !visible.length && !error && <EmptyState icon={filter === "all" ? "bag" : "box"}
@@ -101,6 +109,6 @@ const createStyles = (colors: Palette) => StyleSheet.create({
   product: { fontSize: 14, lineHeight: 21, color: colors.ink },
   orderBottom: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   amount: { fontSize: 19, fontWeight: "800", color: colors.ink, fontVariant: ["tabular-nums"] },
-  detail: { flexDirection: "row", alignItems: "center", gap: 4 }, detailText: { color: colors.accentText, fontWeight: "600", fontSize: 12 },
+  detail: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44 }, detailText: { color: colors.accentText, fontWeight: "600", fontSize: 12 },
   footnote: { color: colors.muted, fontSize: 12, textAlign: "center", lineHeight: 18 },
 });

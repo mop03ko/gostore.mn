@@ -10,6 +10,7 @@ import { catalog } from "@/lib/api";
 import { recommendationHistory } from "@/lib/home-feed";
 import { nextUnseenRecommendations } from "@/lib/home-feed-core";
 import type { Product, Variant } from "@/lib/types";
+import { facts as productChoiceFacts } from "@/lib/product-choice";
 import { Icon } from "./shop-ui";
 import { Busy, Button, Card, Copy, ErrorBox, money } from "./ui";
 
@@ -65,7 +66,7 @@ function useRecommendations(id: string, sku = "") {
   return feed.key === key ? { ...feed, load } : { items: [], loading: true, error: "", more: true, paused: false, load };
 }
 
-export function ProductDetails({ product, variant, rate, onChoose }: { product: Product; variant?: Variant; rate: number; onChoose: () => void }) {
+export function ProductDetails({ product, variant, rate, stale, onChoose }: { product: Product; variant?: Variant; rate: number; stale?: boolean; onChoose: () => void }) {
   const colors = usePalette();
   const compact = useCompactAndroid();
   const styles = createStyles(colors, compact);
@@ -82,9 +83,12 @@ export function ProductDetails({ product, variant, rate, onChoose }: { product: 
   const markVisible = useCallback<OnViewableProducts>(({ changed }) => {
     if (focused.current) recommendationHistory.mark(changed.filter(item => item.isViewable).map(item => item.item));
   }, []);
-  const [imageIndex, setImageIndex] = useState(0);
+  const [imagePosition, setImagePosition] = useState({ key: "", index: 0 });
   const width = Math.min(useWindowDimensions().width, 820);
-  const images = [...new Set([product.image, ...(product.images || [])])].filter(Boolean).slice(0, 12);
+  const images = [...new Set([variant?.image, product.image, ...(product.images || [])])].filter((uri): uri is string => !!uri).slice(0, 12);
+  const galleryKey = width + ":" + (variant?.image || "");
+  const imageIndex = imagePosition.key === galleryKey ? imagePosition.index : 0;
+  const selection = productChoiceFacts(product, variant, stale);
   const attributes = (product.attributes || []).filter(a => a.name?.trim() && a.value?.trim());
   const find = (pattern: RegExp) => attributes.find(a => pattern.test(a.name) && !/^(other|others|其他|无)$/i.test(a.value))?.value;
   const facts = [
@@ -137,8 +141,8 @@ export function ProductDetails({ product, variant, rate, onChoose }: { product: 
       ListHeaderComponent={<View style={{ gap: 10 }}>
       <View onLayout={e => { positions.current.overview = e.nativeEvent.layout.y; }} style={{ gap: 10 }}>
         <View style={{ backgroundColor: colors.surface }}>
-          <ScrollView key={width} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
-            onMomentumScrollEnd={e => setImageIndex(Math.round(e.nativeEvent.contentOffset.x / width))}>
+          <ScrollView key={galleryKey} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={e => setImagePosition({ key: galleryKey, index: Math.round(e.nativeEvent.contentOffset.x / width) })}>
             {images.map(uri => <Image key={uri} source={uri} contentFit="contain" style={{ width, height: compact ? Math.round(width * 0.80) : width }} />)}
           </ScrollView>
           {!!images.length && <View style={styles.counter}><Text style={{ color: "white", fontSize: 12 }}>{Math.min(imageIndex + 1, images.length)} / {images.length}</Text></View>}
@@ -156,6 +160,8 @@ export function ProductDetails({ product, variant, rate, onChoose }: { product: 
           <Pressable accessibilityRole="button" accessibilityLabel="Хувилбар сонгох" onPress={onChoose} style={styles.row}>
             <Text style={styles.muted}>Сонголт</Text><Text numberOfLines={2} style={{ color: colors.ink, flex: 1, fontSize: 14, fontWeight: "600" }}>{variant?.label || "Өнгө, хэмжээ, тоо сонгох"}</Text><Icon name="chevron" size={18} />
           </Pressable>
+          {!!selection.stock && <Text style={styles.muted}>{selection.stock}</Text>}
+          {!!selection.pack && <Text style={styles.muted}>{selection.pack}</Text>}
           <View style={styles.separator} />
           <View style={styles.row}><Icon name="truck" color={colors.success} /><View style={{ flex: 1, gap: 5 }}>
             <Text style={{ color: colors.ink, fontWeight: "600" }}>Хятад → Эрээн → Улаанбаатар</Text><Text style={styles.muted}>Хятад хүргэлтийг захиалахын өмнө, каргоны төлбөрийг бодит хэмжилтээр тооцно.</Text>

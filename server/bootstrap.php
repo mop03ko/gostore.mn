@@ -221,12 +221,20 @@ const ORDER_STATUSES=['new','reviewing','quoted','confirmed','shipping','erenhot
 function order_display_status(array $o): string {
     return $o['admin_status']??$o['status'];
 }
+function customer_order_action(array $o,array $cargo): ?string {
+    if(!empty($o['demo'])||in_array($o['status'],['cancelled','completed'],true)||
+        in_array($o['admin_status']??'',['cancelled','completed'],true))return null;
+    if($o['status']==='quoted'&&empty($o['paid'])&&($o['type']??'')!=='forwarding'&&
+        empty($o['shipment_parent'])&&(empty($o['payment_due'])||strtotime($o['payment_due'])>time()))return 'initial';
+    if(!empty($cargo['billing']['finalized'])&&($cargo['billing']['due']??0)>0)return 'freight';
+    return $o['status']==='ready_pickup'&&!empty($cargo['pickup_code'])?'pickup':null;
+}
 function public_order(array $o): array {
     $displayStatus=$o['admin_status']??null;
     // Keep the initial payment action available on older clients while the actual quote awaits payment.
     $awaitingInitialPayment=$o['status']==='quoted'&&!($o['paid']??false);
     if(function_exists('shipment_summary')){
-        $o['shipment_parts']=shipment_summary($o);
+        $o['shipment_parts']=shipment_summary($o,true);
     }
     // Old app versions must not receive a payable QR after the deadline either.
     if(!$o['paid']&&isset($o['invoice'])&&($o['status']==='cancelled'||(!empty($o['payment_due'])&&strtotime($o['payment_due'])<=time()))){
@@ -234,8 +242,17 @@ function public_order(array $o): array {
     }
     unset($o['quote']['domestic'],$o['quote']['verified_until']);
     if(function_exists('logistics_public'))$o['cargo']=logistics_public($o);
+    $o['customer_action']=customer_order_action($o,$o['cargo']??[]);
+    if(function_exists('warehouse_parcels')&&empty($o['shipment_parts'])&&!empty($o['inbound']['numbers'])&&$o['status']!=='cancelled'&&($o['admin_status']??'')!=='cancelled'){
+        $parcels=warehouse_parcels($o);
+        if($parcels['total']>1){
+            $names=shipment_parcel_names($o);
+            $o['parcel_progress']=['arrived'=>$parcels['arrived'],'total'=>$parcels['total'],'parcels'=>array_map(
+                fn($p)=>['number'=>$p['no'],'arrived'=>$p['arrived_at']!==null,'names'=>$names[$p['no']]??[]],$parcels['list'])];
+        }
+    }
     if(!empty($o['shipment_parts'])&&empty($o['shipment_parent'])){$o['remaining_status']=$o['status'];$o['status']=shipment_customer_status($o['shipment_parts']);}
-    if(function_exists('warehouse_profile')&&(($o['fulfillment']['method']??'')==='pickup'||(($o['type']??'')==='checkout'&&!isset($o['fulfillment'])&&($o['fulfillment_request']['method']??'pickup')==='pickup')))$o['pickup_warehouse']=warehouse_profile(function_exists('warehouse_order_location')?warehouse_order_location($o,'ulaanbaatar'):'ulaanbaatar');
+    if(function_exists('warehouse_profile')&&($o['customer_action']==='pickup'||($o['fulfillment']['method']??'')==='pickup'||(($o['type']??'')==='checkout'&&!isset($o['fulfillment'])&&($o['fulfillment_request']['method']??'pickup')==='pickup')))$o['pickup_warehouse']=warehouse_profile(function_exists('warehouse_order_location')?warehouse_order_location($o,'ulaanbaatar'):'ulaanbaatar');
     if(function_exists('warehouse_order_location'))$o['warehouse_names']=['erenhot'=>warehouse_profile(warehouse_order_location($o,'erenhot'))['name'],'ulaanbaatar'=>warehouse_profile(warehouse_order_location($o,'ulaanbaatar'))['name']];
     if($displayStatus!==null&&!$awaitingInitialPayment){
         $o['status']=$displayStatus;

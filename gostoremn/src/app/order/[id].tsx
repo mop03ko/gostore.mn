@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { bankLink } from "@/lib/cart";
 import { useStore } from "@/lib/store";
 import type { Order } from "@/lib/types";
-import { statusName, partName, dateText } from "@/lib/orders";
+import { statusName, partName, dateText, orderAction, orderActionTitle, pickupMap, shipmentProgress } from "@/lib/orders";
 import {
   Page,
   Card,
@@ -29,7 +29,7 @@ function OrderScreen() {
   const [order, setOrder] = useState<Order | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [payment, setPayment] = useState<"initial" | "freight" | null>(pay === "initial" ? "initial" : null);
+  const [payment, setPayment] = useState<"initial" | "freight" | null>(pay === "initial" || pay === "freight" ? pay : null);
   const [now, setNow] = useState(Date.now);
   const locked = useRef(false),
     bankOpened = useRef(false);
@@ -100,8 +100,16 @@ function OrderScreen() {
       </Page>
     );
   const bill = order?.cargo?.billing;
-  const initialDue = order?.type !== "forwarding" && !order?.paid && order?.status === "quoted" && !expired;
-  const freightDue = !!(order && (order.paid || order.type === "forwarding") && bill?.finalized && bill.due > 0);
+  const action = order && orderAction(order, now);
+  const pickup = action === "pickup" ? pickupMap(order?.pickup_warehouse) : "";
+  const initialDue = (order?.customer_action === undefined || action === "initial") &&
+    order?.type !== "forwarding" && !order?.demo && !order?.paid && order?.status === "quoted" && !expired;
+  const freightDue = order?.customer_action === undefined
+    ? !!(order && (order.paid || order.type === "forwarding") && bill?.finalized && bill.due > 0)
+    : action === "freight";
+  function openMap(link: string) {
+    void Linking.openURL(link).catch(() => setError("Газрын зураг нээж чадсангүй."));
+  }
   const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
   function startPayment(kind: "initial" | "freight") {
     setPayment(kind);
@@ -142,20 +150,33 @@ function OrderScreen() {
           </Card>
           {!!order.shipment_parts?.length && (
             <Card>
-              <Title>Захиалгын хэсгүүд</Title>
+              <Title>{shipmentProgress(order) || "Захиалгын хэсгүүд"}</Title>
               <Copy>Барааны төлбөрийг үндсэн захиалгад нэг удаа, тээврийн төлбөрийг хэсэг бүрд тусад нь тооцно. Хэсгээ нээж явц, зураг, төлбөрөө харна уу.</Copy>
-              {order.shipment_parts.map((part) => (
+              {order.shipment_parts.map((part) => {
+                const map = part.action === "pickup" ? pickupMap(part.pickup_warehouse) : "";
+                return (
                 <Card key={part.id}>
-                  <Copy>{part.id}{part.remainder ? " · Үлдсэн хэсэг" : ""}</Copy>
+                  <Title>{part.names?.join(" · ") || part.numbers.join(", ") || part.id}</Title>
+                  {part.remainder && <Copy>Үлдсэн хэсэг</Copy>}
                   <Row label="Төлөв" value={statusName(part.status)} />
                   <Row label={part.unit === "parcel" ? "Хайрцаг" : "Тоо ширхэг"} value={String(part.quantity)} />
                   {!!part.numbers.length && <Copy>{part.numbers.join("\n")}</Copy>}
                   <Row label="Төлөх үлдэгдэл" value={money(part.billing.due)} />
+                  {part.id !== order.id && part.action === "freight" && qpay && <Button title={orderActionTitle.freight} onPress={() => router.push({ pathname: "/order/[id]", params: { id: part.id, pay: "freight" } })} />}
+                  {part.id !== order.id && !!map && <Button title={orderActionTitle.pickup} secondary onPress={() => openMap(map)} />}
                   {part.id !== order.id && <Button title="Хэсгийг харах" secondary onPress={() => router.push({ pathname: "/order/[id]", params: { id: part.id } })} />}
                 </Card>
-              ))}
+                );
+              })}
             </Card>
           )}
+          {order.parcel_progress && <Card>
+            <Title>{shipmentProgress(order)}</Title>
+            {order.parcel_progress.parcels.map(parcel => <Card key={parcel.number}>
+              <Title>{parcel.names.join(" · ") || parcel.number}</Title>
+              <Copy>{parcel.arrived ? "Эрээнд ирсэн" : "Эрээнд ирээгүй"}{parcel.names.length ? " · " + parcel.number : ""}</Copy>
+            </Card>)}
+          </Card>}
           {timedPayment && <Copy>{expired
             ? "Төлөх хугацаа дууссан. Төлбөрийн төлөвийг шалгаж байна."
             : `Төлөх хугацаа: ${Math.floor(Math.max(0, Math.ceil((deadline-now)/1000))/60)}:${String(Math.max(0, Math.ceil((deadline-now)/1000))%60).padStart(2,"0")} · Хугацаандаа төлөөгүй захиалга автоматаар цуцлагдана.`}</Copy>}
@@ -170,7 +191,7 @@ function OrderScreen() {
               {order.type !== "forwarding" && <Row label="Барааны дүн" value={"¥" + i.goods_cny?.toFixed(2)} />}
             </Card>
           ))}
-          {initialDue && <Button title="QPay-аар төлөх" disabled={busy || (!qpay && !order.invoice)} onPress={() => startPayment("initial")} />}
+          {initialDue && <Button title={orderActionTitle.initial} disabled={busy || (!qpay && !order.invoice)} onPress={() => startPayment("initial")} />}
           {order.paid && (
             <Copy>
               Таны төлбөр баталгаажсан. Нийлүүлэгчийн худалдан авалт,
@@ -211,7 +232,7 @@ function OrderScreen() {
               />
             </Card>
           )}
-          {freightDue && <Button title="Хүргэлтийн үлдэгдэл төлөх" disabled={busy || (!qpay && !order.cargo?.freight_invoice)} onPress={() => startPayment("freight")} />}
+          {freightDue && <Button title={orderActionTitle.freight} disabled={busy || (!qpay && !order.cargo?.freight_invoice)} onPress={() => startPayment("freight")} />}
           {!!order.cargo?.pickup_code && (
             <Card>
               <Title>Авах код: {order.cargo.pickup_code}</Title>
@@ -220,6 +241,7 @@ function OrderScreen() {
                 {"\n"}
                 {order.pickup_warehouse?.address}
               </Copy>
+              {!!pickup && <Button title={orderActionTitle.pickup} secondary onPress={() => openMap(pickup)} />}
             </Card>
           )}
           {!!order.cargo?.issue_count && (

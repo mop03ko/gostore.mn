@@ -28,6 +28,7 @@ window.OrderTracking=(()=>{
     return `<ol class="cargo-progress tracking-progress" aria-label="${s.t('Ачааны явц','物流进度')}">${s.steps.map((label,i)=>`<li class="${i===s.stage?'current':i<s.stage&&recorded.has(i)?'done':'pending'}" ${i===s.stage?'aria-current="step"':''}><span aria-hidden="true">${i<s.stage&&recorded.has(i)?'✓':i+1}</span>${esc(label)}</li>`).join('')}</ol>`;
   }
   function partsHtml(o,options={}){
+    if(options.hideParts)return '';
     const parts=o.shipment_parts||[];if(!parts.length)return '';
     const s=state(o,options),path=window.location?.pathname||'';
     if(path.startsWith('/warehouse'))return '';

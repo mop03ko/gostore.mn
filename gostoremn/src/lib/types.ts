@@ -90,7 +90,10 @@ export type Invoice = {
   qr_image?: string;
   urls?: { name: string; description: string; link: string; logo?: string }[];
 };
+export type OrderAction = "initial" | "freight" | "pickup";
 export type Order = {
+  customer_action?: OrderAction | null;
+  parcel_progress?: { arrived: number; total: number; parcels: { number: string; arrived: boolean; names: string[] }[] };
   shipment_parent?: string;
   remaining_status?: string;
   shipment_parts?: {
@@ -99,6 +102,10 @@ export type Order = {
     remainder: boolean;
     status: string;
     unit: "parcel" | "item";
+    arrived?: boolean;
+    action?: OrderAction | null;
+    names?: string[];
+    pickup_warehouse?: { name: string; address: string };
     quantity: number;
     numbers: string[];
     billing: { due: number; finalized: boolean };

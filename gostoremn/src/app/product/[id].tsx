@@ -12,6 +12,7 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IconButton, Choice, Quantity } from "@/components/shop-ui";
 import { ProductDetails } from "@/components/product-details";
+import { facts, guide } from "@/lib/product-choice";
 import { catalog } from "@/lib/api";
 import { addLine } from "@/lib/cart";
 import { useStore } from "@/lib/store";
@@ -31,6 +32,7 @@ export default function ProductScreen() {
     [intent, setIntent] = useState<"cart" | "buy">("cart");
   const { id, brand, shop } = useLocalSearchParams<{ id: string; brand?: string; shop?: string }>(),
     { cart, saveCart, shipping, cartReady } = useStore();
+  const [stale, setStale] = useState(false);
   const [product, setProduct] = useState<Product | null>(null),
     [sku, setSku] = useState(""),
     [qty, setQty] = useState(1),
@@ -44,10 +46,11 @@ export default function ProductScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setProduct(null);
     setError("");
-    void catalog<{ product: Product }>("supplier-product", { id, ...(shop ? { shop } : {}), ...(brand ? { brand } : {}) }, c.signal)
+    void catalog<{ product: Product; stale?: boolean }>("supplier-product", { id, ...(shop ? { shop } : {}), ...(brand ? { brand } : {}) }, c.signal)
       .then((r) => {
         if (c.signal.aborted) return;
         setProduct(r.product);
+        setStale(!!r.stale);
         setQty(r.product.min_qty);
         setSku("");
         setAdded(false);
@@ -59,8 +62,10 @@ export default function ProductScreen() {
   }, [id, brand, shop, retry]);
   const variant = product?.variants.find((v) => v.id === sku),
     rate = shipping?.cny_rate || 0;
+  const selected = facts(product ?? undefined, variant, stale);
+  const measurement = guide(product ?? undefined);
   async function add() {
-    if (!product || !variant) return;
+    if (!product || !variant || stale) return;
     setSaving(true);
     try {
       await saveCart(addLine(cart, product, variant, qty));
@@ -91,7 +96,7 @@ export default function ProductScreen() {
       }} />
       <ErrorBox message={error} retry={() => setRetry(x => x + 1)} />
       {!product ? <View style={{ flex: 1 }}>{!error && <Busy />}</View> :
-        <ProductDetails key={product.id} product={product} variant={variant} rate={rate} onChoose={() => open("cart")} />}
+        <ProductDetails key={product.id} product={product} variant={variant} rate={rate} stale={stale} onChoose={() => open("cart")} />}
       <View
         style={{
           backgroundColor: colors.surface,
@@ -185,6 +190,8 @@ export default function ProductScreen() {
                 >
                   {variant?.label || "Өнгө, хэмжээ сонгоно уу"}
                 </Text>
+                {!!selected.stock && <Copy>{selected.stock}</Copy>}
+                {!!selected.pack && <Copy>{selected.pack}</Copy>}
               </View>
               <IconButton
                 name="close"
@@ -199,6 +206,10 @@ export default function ProductScreen() {
               contentContainerStyle={{ gap: 16, paddingBottom: 8 }}
             >
               <Title>Хувилбар сонгох</Title>
+              {!!measurement.length && <View style={{ padding: 12, borderRadius: 10, backgroundColor: colors.subtle, gap: 6 }}>
+                <Text style={{ color: colors.ink, fontWeight: "700" }}>Хэмжээгээ см-ээр хэмжих</Text>
+                {measurement.map(line => <Copy key={line}>{line}</Copy>)}
+              </View>}
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {product?.variants.map((v) => (
                   <Choice
@@ -206,7 +217,7 @@ export default function ProductScreen() {
                     label={
                       v.label +
                       (v.cny !== null ? " · ¥" + v.cny : "") +
-                      (v.stock === 0 ? " · Дууссан" : "")
+                      (stale ? "" : v.stock === 0 ? " · Дууссан" : v.stock != null ? " · Үлд " + v.stock : "")
                     }
                     selected={sku === v.id}
                     disabled={
@@ -247,7 +258,7 @@ export default function ProductScreen() {
                   />
                 </View>
               )}
-              <Copy>Багцын бүрдлийг хувилбарын нэрээс шалгана уу.</Copy>
+              {!selected.pack && <Copy>Багцын бүрдлийг хувилбарын нэр, үзүүлэлтээс шалгана уу.</Copy>}
               <ErrorBox message={error} />
             </ScrollView>
             <Button
@@ -262,6 +273,7 @@ export default function ProductScreen() {
               }
               disabled={
                 !variant ||
+                stale ||
                 saving ||
                 !cartReady ||
                 product?.sellable === false ||
