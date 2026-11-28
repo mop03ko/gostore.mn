@@ -4,6 +4,9 @@ declare(strict_types=1);
 const TW_DRESS_RECOMMEND_TTL=900;
 
 function tw_dress_recommendable(array $profile): bool {return $profile['type']==='晚礼服';}
+function tw_dress_is_product(string $title): bool {
+    return !preg_match('/rental|for rent|sewing pattern|fabric by the yard|出租|租赁|服装纸样|面料小样/iu',$title);
+}
 
 function tw_dress_match(string $text,array $patterns): array {
     $result=[];
@@ -123,12 +126,13 @@ function tw_dress_recommend(string $id,int $limit,int $page,array $product,array
     $targetKey=array_intersect_key($target,array_flip(['colors','cuts','lengths','sizes','sleeves','fabrics','selected']));
     $dir=tw_dress_recommend_dir();
     if(!is_dir($dir)&&!@mkdir($dir,0700,true)&&!is_dir($dir))throw new RuntimeException('Dress recommendations cache unavailable');
-    $key=hash('sha256',json_encode([$id,$profile,$targetKey,PRODUCT_POLICY_VERSION],JSON_THROW_ON_ERROR));
+    $key=hash('sha256',json_encode([$id,$profile,$targetKey,PRODUCT_POLICY_VERSION,'catalog-pool-v1'],JSON_THROW_ON_ERROR));
     $path=$dir.'/'.$key.'.json';
     $record=supplier_snapshot_read($path);
     if(!tw_catalog_fresh($record,TW_DRESS_RECOMMEND_TTL)){
-        $rows=[];$lastError=null;$successful=0;$fetched=time();
-        foreach(tw_dress_search_plan($target) as [$keyword,$number]){
+        $rows=tw_pool_dress_rows($id,$target);$lastError=null;$successful=0;$fetched=time();
+        $plan=count($rows)>=40?[]:tw_dress_search_plan($target);
+        foreach($plan as [$keyword,$number]){
             try{
                 $source=tw_catalog_cached('/traffic/item/search',['keyword'=>$keyword,'language'=>'en','page_no'=>(string)$number,'page_size'=>'20'],false,null,true);
                 $results=$source['data']['data']??null;
@@ -141,14 +145,14 @@ function tw_dress_recommend(string $id,int $limit,int $page,array $product,array
                 }
             }catch(ApiError $error){$lastError=$error;}
         }
-        if(!$successful&&$lastError)throw $lastError;
+        if(!$rows&&!$successful&&$lastError)throw $lastError;
         $ranked=[];
         foreach($rows as $candidate=>$row){
             $detail=supplier_snapshot_read(tw_catalog_dir().'/'.supplier_cache_key('/traffic/item/get',['id'=>$candidate,'language'=>'en']).'.json');
             $facts=tw_catalog_fresh($detail,TW_CATALOG_DETAIL_DISPLAY_MAX)?array_replace($row,$detail['data']):$row;
             $related=tw_recommend_profile($facts);
             $titles=$related['title'].' '.tw_dress_label($facts['multi_language_info']['title']??null);
-            if(!tw_dress_recommendable($related)||preg_match('/rental|for rent|sewing pattern|fabric by the yard|出租|租赁|服装纸样|面料小样/iu',$titles))continue;
+            if(!tw_dress_recommendable($related)||!tw_dress_is_product($titles))continue;
             // Evening dresses are filed under both occasion wear and women's dresses.
             $base=tw_recommend_score($profile,array_replace($related,['category'=>'']));
             if($base===null)continue;

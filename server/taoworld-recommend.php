@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // Narrow the supplier's broad leaf categories where the title identifies the actual product.
 // Accessory types must precede the products they fit.
-function tw_recommend_type(string $title): string {
+function tw_recommend_types(): array {
     static $types=[
         '鱼竿手把缠带'=>'手把缠带|竿把缠带|吸汗带|鱼竿握把带|rod (?:handle wraps?|grip tapes?)|grip tape for fishing rods?',
         '鱼竿绕线夹'=>'绕线夹|收线器|缠线器|line winders?|rod reel clips?',
@@ -34,8 +34,8 @@ function tw_recommend_type(string $title): string {
         '靴子'=>'男靴|女靴|靴子|高筒靴|boots?',
         '拖鞋'=>'拖鞋|slippers?',
         '运动鞋'=>'运动鞋|跑步鞋|(?:running shoes?|sneakers?)',
-        '晚礼服'=>'晚礼服|晚宴礼服|宴会礼服|(?:evening|formal|prom) (?:dresses?|gowns?)|(?:party|cocktail|banquet) dresses?',
-        '连衣裙'=>'连衣裙|dresses?',
+        '晚礼服'=>'晚礼服|晚宴礼服|宴会礼服|(?:evening|formal|prom) (?:dress(?:es)?|gowns?)|(?:party|cocktail|banquet) dress(?:es)?',
+        '连衣裙'=>'连衣裙|dress(?:es)?',
         '西装套装'=>'西装套装|西服套装|(?:three|two)[ -]piece suits?|suit sets?|tuxedos?',
         '羽绒服'=>'羽绒服|down (?:jackets?|coats?)|puffer (?:jackets?|coats?)',
         '毛衣'=>'针织毛衣|毛针织衫|羊毛衫|羊绒衫|毛衣|sweaters?|pullovers?',
@@ -44,7 +44,11 @@ function tw_recommend_type(string $title): string {
         '电钻'=>'电钻|cordless drills?|power drills?',
         '手机'=>'智能手机|手机整机|smartphones?|(?:apple )?iphone\s*\d{1,2}|galaxy\s*s\d{1,2}',
     ];
-    foreach($types as $type=>$pattern)if(preg_match('~(?<![a-z])(?:'.$pattern.')(?![a-z])~iu',$title))return $type;
+    return $types;
+}
+
+function tw_recommend_type(string $title): string {
+    foreach(tw_recommend_types() as $type=>$pattern)if(preg_match('~(?<![a-z])(?:'.$pattern.')(?![a-z])~iu',$title))return $type;
     return '';
 }
 

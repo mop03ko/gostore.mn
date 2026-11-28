@@ -6,6 +6,7 @@ require_once __DIR__.'/official-stores.php';
 require_once __DIR__.'/taoworld-home.php';
 require_once __DIR__.'/taoworld-recommend.php';
 require_once __DIR__.'/taoworld-dress-recommend.php';
+require_once __DIR__.'/taoworld-pool.php';
 if(!function_exists('taoworld_http'))require_once __DIR__.'/taoworld-http.php';
 const TW_CATALOG_SEARCH_TTL = 1800;
 const TW_CATALOG_SEARCH_MAX_AGE = 3600;
@@ -234,7 +235,7 @@ function tw_catalog_brand_matches(array $item,array $brand,bool $detail=false): 
 }
 function tw_catalog_cards(array $rows,?int $fetched=null): array {
     $cards=[];foreach($rows as $p){if(!is_array($p))continue;try{
-        $card=tw_catalog_product($p,false,$fetched);
+        $card=tw_catalog_product($p,false,is_int($p['_pool_fetched_at']??null)?$p['_pool_fetched_at']:$fetched);
         $cards[]=tw_catalog_verified_card($card);
     }catch(ApiError){}}
     return $cards;
@@ -304,6 +305,11 @@ function tw_catalog_recommend(string $id,int $limit=24,int $page=1,string $sku='
     $source=supplier_snapshot_read(tw_catalog_dir().'/'.supplier_cache_key('/traffic/item/get',['id'=>$id,'language'=>'en']).'.json');
     $product=$source['data']??[];$profile=tw_recommend_profile($product);
     if(tw_dress_recommendable($profile))return tw_dress_recommend($id,$limit,$page,$product,$profile,$sku);
+    $pooled=tw_pool_related($id,$profile,$page,$limit);
+    if($pooled!==null){
+        if($page===1){require_once __DIR__.'/catalog-card-prices.php';catalog_queue_card_prices(array_slice($pooled['products'],0,6));}
+        return $pooled;
+    }
     $query=tw_catalog_recommend_query($product);
     $empty=['products'=>[],'page'=>$page,'total'=>null,'pages'=>$page,'more'=>false];
     if($query===''||product_policy_text_blocked($query))return tw_catalog_response($empty,time(),0);
@@ -342,6 +348,31 @@ function tw_catalog_recommend(string $id,int $limit=24,int $page=1,string $sku='
     }
     return tw_catalog_response(['products'=>$products,'page'=>$page,'total'=>null,'pages'=>$page+($more?1:0),'more'=>$more],$fetched,TW_CATALOG_SEARCH_TTL);
 }
+function tw_catalog_keyword(string $q): string {
+    $keywords=tw_catalog_departments()+[
+        'загасчлал'=>'渔具', 'загасчлалын хэрэгсэл'=>'渔具',
+        'fishing rod'=>'鱼竿', 'загасны уурга'=>'鱼竿',
+        'fishing reel'=>'渔轮', 'дамар'=>'渔轮',
+        'fishing line'=>'鱼线', 'загасны утас'=>'鱼线',
+        'fishing hooks'=>'鱼钩', 'дэгээ'=>'鱼钩',
+        'fishing lures'=>'路亚饵', 'хиймэл өгөөш'=>'路亚饵',
+        'fishing float'=>'浮漂', 'хөвүүр'=>'浮漂',
+        'fishing tackle box'=>'钓鱼配件盒', 'хэрэгслийн хайрцаг'=>'钓鱼配件盒',
+        'fishing landing net'=>'抄网', 'загасны тор'=>'抄网',
+        'барилгын материал'=>'建筑材料',
+        'барилгын материалууд'=>'建筑材料',
+        'барилгын материалиуд'=>'建筑材料',
+        'ceramic tiles'=>'瓷砖', 'плита'=>'瓷砖',
+        'wall panels'=>'墙面装饰板', 'ханын хавтан'=>'墙面装饰板',
+        'flooring materials'=>'地板', 'шалны материал'=>'地板',
+        'insulation materials'=>'建筑保温板', 'дулаалгын материал'=>'建筑保温板',
+        'waterproofing materials'=>'防水材料', 'ус тусгаарлах материал'=>'防水材料',
+        'plumbing fittings'=>'水管配件', 'сантехникийн материал'=>'水管配件',
+        'electrical supplies'=>'电线电缆', 'цахилгааны материал'=>'电线电缆',
+        'fasteners'=>'紧固件', 'бэхэлгээ'=>'紧固件',
+    ];
+    return $keywords[mb_strtolower($q)]??$q;
+}
 function tw_catalog_search(array $b,bool $display=false): array {
     if(!empty($b['shop']))return official_store_products($b,$display&&empty($b['refresh']));
     tw_catalog_require_ready();
@@ -371,31 +402,12 @@ function tw_catalog_search(array $b,bool $display=false): array {
     $range=supplier_price_range($b);$filters=[];$rate=shipping_settings()['cny_rate'];
     foreach(['price_min'=>'min_price','price_max'=>'max_price'] as $k=>$v)if(isset($range[$k]))$filters[]=$v.':'.(int)round($range[$k]*100/$rate);
     if($brand)return tw_catalog_brand_selection($brandId,$page,$sort,$filters,$display);
-    if($q==='__all__')return tw_catalog_home($page,$limit,$sorts[$sort],$filters,$display);
     if(product_policy_text_blocked($q))return tw_catalog_response(['products'=>[],'page'=>$page,'total'=>0,'pages'=>$page,'more'=>false],time(),0);
-    $keywords=tw_catalog_departments()+[
-        'загасчлал'=>'渔具', 'загасчлалын хэрэгсэл'=>'渔具',
-        'fishing rod'=>'鱼竿', 'загасны уурга'=>'鱼竿',
-        'fishing reel'=>'渔轮', 'дамар'=>'渔轮',
-        'fishing line'=>'鱼线', 'загасны утас'=>'鱼线',
-        'fishing hooks'=>'鱼钩', 'дэгээ'=>'鱼钩',
-        'fishing lures'=>'路亚饵', 'хиймэл өгөөш'=>'路亚饵',
-        'fishing float'=>'浮漂', 'хөвүүр'=>'浮漂',
-        'fishing tackle box'=>'钓鱼配件盒', 'хэрэгслийн хайрцаг'=>'钓鱼配件盒',
-        'fishing landing net'=>'抄网', 'загасны тор'=>'抄网',
-        'барилгын материал'=>'建筑材料',
-        'барилгын материалууд'=>'建筑材料',
-        'барилгын материалиуд'=>'建筑材料',
-        'ceramic tiles'=>'瓷砖', 'плита'=>'瓷砖',
-        'wall panels'=>'墙面装饰板', 'ханын хавтан'=>'墙面装饰板',
-        'flooring materials'=>'地板', 'шалны материал'=>'地板',
-        'insulation materials'=>'建筑保温板', 'дулаалгын материал'=>'建筑保温板',
-        'waterproofing materials'=>'防水材料', 'ус тусгаарлах материал'=>'防水材料',
-        'plumbing fittings'=>'水管配件', 'сантехникийн материал'=>'水管配件',
-        'electrical supplies'=>'电线电缆', 'цахилгааны материал'=>'电线电缆',
-        'fasteners'=>'紧固件', 'бэхэлгээ'=>'紧固件',
-    ];
-    $params=['keyword'=>$keywords[mb_strtolower($q)]??$q,'language'=>'en'];if($sorts[$sort]!=='')$params['sort']=$sorts[$sort];if($filters)$params['filters']=json_encode($filters,JSON_THROW_ON_ERROR);
+    if($display&&!tw_catalog_warming()&&$sort==='default'&&!$filters&&($q!=='__all__'||count(catalog_controls_meta()['home_keywords']??[])<6)){
+        if(($pooled=tw_pool_search(tw_pool_group_for_query($q),$page,$limit))!==null)return $pooled;
+    }
+    if($q==='__all__')return tw_catalog_home($page,$limit,$sorts[$sort],$filters,$display);
+    $params=['keyword'=>tw_catalog_keyword($q),'language'=>'en'];if($sorts[$sort]!=='')$params['sort']=$sorts[$sort];if($filters)$params['filters']=json_encode($filters,JSON_THROW_ON_ERROR);
     // Native pages contain at most 20 items. Keep the storefront's 12/50-item contract.
     $start=($page-1)*$limit;$first=(int)floor($start/20)+1;$last=(int)floor(($start+$limit-1)/20)+1;$rows=[];$time=time();
     if($partial)$last=$first;

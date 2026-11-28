@@ -38,7 +38,7 @@ function supplier_budget_record(string $kind): void {
 function supplier_budget_kind(): string {
     $names=[];$path='';
     foreach(debug_backtrace(0,14) as $frame){$fn=(string)($frame['function']??'');$names[]=$fn;if($fn==='tw_catalog_call'&&$path==='')$path=(string)($frame['args'][0]??'');}
-    foreach(['official_store'=>'official','tw_catalog_brand'=>'brand','supplier_brand'=>'brand','tw_catalog_home'=>'home','tw_domestic'=>'shipping','tw_product_logistics'=>'shipping','tw_catalog_image'=>'image','supplier_image'=>'image','tw_catalog_recommend'=>'recommend','catalog_store_test'=>'official'] as $prefix=>$kind)
+    foreach(['official_store'=>'official','tw_catalog_brand'=>'brand','supplier_brand'=>'brand','tw_catalog_home'=>'home','tw_domestic'=>'shipping','tw_product_logistics'=>'shipping','tw_catalog_image'=>'image','supplier_image'=>'image','tw_pool_collect_page'=>'pool','tw_catalog_recommend'=>'recommend','catalog_store_test'=>'official'] as $prefix=>$kind)
         foreach($names as $fn)if(str_starts_with($fn,$prefix))return $kind;
     if(in_array('tw_catalog_search_pages',$names,true))return 'search';
     return match($path){'/traffic/item/search'=>'search','/traffic/item/get'=>'detail','/traffic/item/imgsearch','/upload/image'=>'image','/traffic/item/batchGetSourceItemLogisticPrice'=>'shipping',default=>in_array('supplier_raw_request',$names,true)?'ot':'other'};

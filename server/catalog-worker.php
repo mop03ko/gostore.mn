@@ -16,6 +16,11 @@ if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))exit(0);
 try{
     require_once __DIR__.'/home-history.php';home_history_prune(time());
     if(!tw_catalog_enabled()||!supplier_ready()){echo json_encode(['status'=>'disabled']).PHP_EOL;exit(0);}
+    require_once __DIR__.'/taoworld-pool-worker.php';
+    if(in_array('--pool-only',$argv,true)){
+        echo json_encode(tw_pool_warm(),JSON_UNESCAPED_SLASHES).PHP_EOL;
+        exit(0);
+    }
     tw_dress_recommend_prune();
     require_once __DIR__.'/taoworld-deals.php';
     $statusFile=config()['data_dir'].'/catalog-worker-status.json';$last=json_decode((string)@file_get_contents($statusFile),true)?:[];
@@ -40,6 +45,8 @@ try{
     try{$status['free_shipping']=discovery_free_shipping(true)['status'];}
     catch(Throwable $e){$status['free_shipping']='deferred';}
     $status['card_prices']=catalog_warm_card_prices();
+    try{$status['catalog_pool']=tw_pool_warm();}
+    catch(Throwable $e){error_log('GOStore catalog pool worker deferred: '.get_class($e));$status['catalog_pool']=['status'=>'deferred'];}
     file_put_contents($statusFile,json_encode($status,JSON_UNESCAPED_SLASHES),LOCK_EX);
     echo json_encode($status,JSON_UNESCAPED_SLASHES).PHP_EOL;
 }finally{flock($lock,LOCK_UN);fclose($lock);}
