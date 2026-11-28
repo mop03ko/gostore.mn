@@ -562,6 +562,16 @@ html.auth-view-open #main>#auth-view{display:block!important;padding-block:22px 
 #cargo-page .cargo-detail{max-width:860px;border:1px solid var(--line);border-radius:16px;background:var(--theme-surface,#fff);padding:clamp(16px,3vw,28px)}
 #cargo-page .cargo-detail .form-actions+.text-button{justify-self:start}
 #store-page .legacy-cart{max-width:860px;margin-top:24px}
+
+.supplier-loading-brand{display:inline-block;width:99px;height:24px;position:relative;vertical-align:middle;margin-inline-end:8px}
+.supplier-loading-brand img{position:absolute;top:50%;left:0;width:91px;height:auto;translate:0 -50%}
+.supplier-loading-brand .supplier-loading-icon{width:23px;animation:supplier-loading-icon .43s ease both}
+.supplier-loading-logo{animation:supplier-loading-logo .43s ease both}
+.supplier-loading-logo-dark,html[data-theme=dark] .supplier-loading-logo:not(.supplier-loading-logo-dark){display:none}
+html[data-theme=dark] .supplier-loading-logo-dark{display:block}
+@keyframes supplier-loading-icon{0%{opacity:0;scale:.8}30%,45%{opacity:1;scale:1}80%,100%{opacity:0}}
+@keyframes supplier-loading-logo{0%,45%{opacity:0;clip-path:inset(0 100% 0 0)}100%{opacity:1;clip-path:inset(0)}}
+@media(prefers-reduced-motion:reduce){.supplier-loading-icon{display:none}.supplier-loading-logo{animation:none}}
 /* ==== catalog-navigation.css ==== */
 /* A single scrollable category row, shared across desktop and touch screens. */
 .catalog-category-nav{position:relative;min-width:0;margin:20px 0 12px;background:var(--theme-surface,#fff)}

@@ -15,7 +15,7 @@ import type { HomeHistory } from "@/lib/home-feed-core";
 import { useStore } from "@/lib/store";
 import type { Product } from "@/lib/types";
 
-type Snapshot = { products: Product[]; page: number; more: boolean; fetched: number; offset: number };
+type Snapshot = { products: Product[]; page: number; more: boolean; fetched: number; offset: number; stale?: boolean };
 type Results = { products: Product[]; more: boolean; revalidate?: boolean; stale?: boolean };
 const empty: Snapshot = { products: [], page: 0, more: false, fetched: 0, offset: 0 };
 
@@ -33,6 +33,19 @@ function mergeProducts(previous: Product[], incoming: Product[]): Product[] {
 
 const itemVisibility = { itemVisiblePercentThreshold:50, minimumViewTime:800 };
 type OnViewableProducts = NonNullable<ComponentProps<typeof FlatList<Product>>["onViewableItemsChanged"]>;
+
+function CatalogPlaceholder({columns,gap,compact}: {columns:number;gap:number;compact:boolean}) {
+  const c=usePalette();
+  return <View testID="catalog-placeholder" accessible accessibilityLabel="Бараа ачаалж байна" accessibilityState={{busy:true}} style={{flexDirection:"row",gap}}>
+    {Array.from({length:columns},(_,index)=><View key={index} style={{flex:1,overflow:"hidden",borderRadius:12,backgroundColor:c.surface}}>
+      <View style={{aspectRatio:1,backgroundColor:c.subtle}} />
+      <View style={{height:compact?67:80,padding:compact?6:8,gap:9}}>
+        <View style={{height:12,width:"82%",borderRadius:6,backgroundColor:c.subtle}} />
+        <View style={{height:10,width:"56%",borderRadius:6,backgroundColor:c.subtle}} />
+      </View>
+    </View>)}
+  </View>;
+}
 
 function CategoryFeed({ index, active, focused, visit, initial, onSave, onSelect }: { index: number; active: boolean; focused: boolean; visit: HomeVisit; initial: Snapshot; onSave: (index: number, data: Snapshot) => void; onSelect: (index: number) => void }) {
   const c = usePalette(), { width } = useWindowDimensions(), columns = width >= 800 ? 4 : 2;
@@ -79,7 +92,7 @@ function CategoryFeed({ index, active, focused, visit, initial, onSave, onSelect
   };
   const restored = useRef(initial.offset === 0), snapshotRef = useRef(initial);
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [stale, setStale] = useState(false);
+  const handledRetry = useRef(0);
   useEffect(() => () => clearTimeout(scrollTimer.current), []);
   useEffect(() => {
     if (!active) return;
@@ -89,25 +102,31 @@ function CategoryFeed({ index, active, focused, visit, initial, onSave, onSelect
     return () => { clearTimeout(timer); resume.remove(); };
   }, [active, data.products, tick]);
   useEffect(() => {
-    if (!active || (data.page === page && Date.now() - data.fetched < 300000 && !retry)) return;
+    if (!active || (data.page === page && Date.now() - data.fetched < 300000 && retry === handledRetry.current)) return;
+    handledRetry.current = retry;
     const controller = new AbortController();
     // This effect owns a cancellable request for this page only.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setBusy(true); setError(""); lock.current = true;
     const params = { q: homeCategories[index].query, page, limit: 12, sort: "default" };
+    const display = (result: Results) => {
+      const stale = !!(result.stale || result.revalidate);
+      const products = mergeProducts(page === 1 ? [] : data.products, result.products);
+      const next = { products, page, more: result.more, fetched: stale ? 0 : Date.now(), offset: offset.current, stale };
+      snapshotRef.current = next; setData(next); onSave(index, next);
+    };
     void (async () => {
       try {
-        let result = index ? await catalog<Results>("supplier-search", params, controller.signal) : await visit.page(page,controller.signal);
+        const result = index ? await catalog<Results>("supplier-search", params, controller.signal) : await visit.page(page,controller.signal);
         if (controller.signal.aborted) return;
-        setStale(!!result.stale || !!result.revalidate);
         if (index && result.revalidate) {
-          result = await catalog<Results>("supplier-search", { ...params, refresh: 1 }, controller.signal);
-          if (controller.signal.aborted) return;
-          setStale(!!result.stale);
-        }
-        const products = mergeProducts(page === 1 ? [] : data.products, result.products);
-        const next = { products, page, more: result.more, fetched: Date.now(), offset: offset.current };
-        snapshotRef.current = next; setData(next); onSave(index, next);
+          if (page === 1) display(result);
+          try {
+            const fresh = await catalog<Results>("supplier-search", { ...params, refresh: 1 }, controller.signal);
+            if (!controller.signal.aborted) display(fresh);
+          } catch {
+            if (!controller.signal.aborted) setError(page === 1 ? "Хадгалсан барааг харуулж байна. Шинэчилж чадсангүй." : "Дараагийн барааг ачаалж чадсангүй.");
+          }
+        } else display(result);
       } catch (e) { if (!controller.signal.aborted) setError((e as Error).message); }
       finally { if (!controller.signal.aborted) { setBusy(false); lock.current = false; } }
     })();
@@ -125,6 +144,9 @@ function CategoryFeed({ index, active, focused, visit, initial, onSave, onSelect
   const featuredIds = new Set(featuredGroups.flat().map(p => p.id));
   const gridProducts = featuredIds.size ? products.filter(p => !featuredIds.has(p.id)) : products;
   const hasNewYearDeals = index === 0 && products.some(p => p.new_year_deal);
+  const initialLoading = !error && data.page === 0;
+  const pagingFailed = page > 1 && products.length > 0;
+  const retryPage = () => setRetry(x => x + 1);
   const nextPage = () => { if (active && !busy && !lock.current && data.more && !error) { lock.current = true; setPage(x => x + 1); } };
   const saveScroll = () => onSave(index, { ...snapshotRef.current, offset: offset.current });
   return <FlatList ref={list} testID={`home-feed-${index}`} key={columns} numColumns={columns} data={gridProducts} keyExtractor={p => p.id}
@@ -155,11 +177,13 @@ function CategoryFeed({ index, active, focused, visit, initial, onSave, onSelect
         <HomeCategoryPhotos onSelect={onSelect} /></>}
       <View testID="home-deals-heading" style={{ padding: 5, gap: 6 }}><Text accessibilityRole="header" style={{ color: c.navy, fontSize: compact ? 18 : 21, fontWeight: "800" }}>{index ? homeCategories[index].name : "Хямдралтай бараа"}</Text><Text style={{ color: c.muted, fontSize: 12 }}>{index ? "Ангиллын бүх бараа · Ангиллыг хоёр тийш шударна уу" : "Бодит үнэ буурсан бараа · Ангиллыг хоёр тийш шударна уу"}</Text></View>
       {index > 0 && <HomeSubcategories categoryId={homeCategories[index].id} />}
-      {stale && <Copy>Мэдээллийг шинэчилж байна…</Copy>}<ErrorBox message={error} retry={() => setRetry(x => x + 1)} />
+      {data.stale && !error && <Copy>{busy ? "Хадгалсан барааг харуулж байна. Шинэчилж байна…" : "Хадгалсан барааг харуулж байна."}</Copy>}
+      {!pagingFailed && <ErrorBox message={error} retry={retryPage} />}
     </View>}
     renderItem={({ item }) => <View style={{ flex: 1, maxWidth: columns === 4 ? "25%" : "50%" }}><DiscoveryCard product={item} onOpen={open} /></View>}
     ListFooterComponent={<View style={{ paddingVertical: 12, gap: 8 }}>
-      {busy ? <Busy /> : !products.length && !error ? <Copy>{index ? "Энэ ангилалд одоогоор бараа олдсонгүй." : "Одоогоор баталгаажсан хямдралтай бараа алга."}</Copy> : null}
+      {pagingFailed && <ErrorBox message={error} retry={retryPage} />}
+      {initialLoading ? <CatalogPlaceholder columns={columns} gap={compact ? 6 : 8} compact={compact} /> : busy && page > 1 ? <Busy /> : !products.length && !error ? <Copy>{index ? "Энэ ангилалд одоогоор бараа олдсонгүй." : "Одоогоор баталгаажсан хямдралтай бараа алга."}</Copy> : null}
       {!busy && data.more && !error && <Button title="Дараагийн бараанууд" onPress={nextPage} />}
       <Text style={{ color: c.muted, fontSize: 11, textAlign: "center" }}>Эцсийн үнэ, хүргэлтийг захиалахын өмнө шалгана.</Text>
     </View>} />;

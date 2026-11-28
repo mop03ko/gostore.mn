@@ -197,6 +197,7 @@ function supplierLoadMoreControl(retryPage=null,append=true){
   host.innerHTML='<button type="button" class="button outline" data-supplier-more>Дараагийн бараануудыг харах</button>';
   supplierScrollObserver?.observe(host.firstElementChild);
 }
+let supplierIntroShown=false;
 async function loadSupplier(page=1,append=false){
   if(append&&(supplierBusy||supplierSaved||!supplierMore))return;
   supplierScrollObserver?.disconnect();
@@ -209,6 +210,17 @@ async function loadSupplier(page=1,append=false){
   const base=append?[...supplierResults]:[];
   supplierSaved=false;if(!append)supplierUrl(page);supplierViewState();if(location.pathname!=='/')catalogPageView();supplierBusy=true;
   $('#supplier-search button').disabled=true;$('#supplier-grid').setAttribute('aria-busy','true');
+  const brandTimer=homeDeals&&page===1&&!append&&!resume?setTimeout(()=>{
+    if(request!==supplierLoadSequence||!supplierBusy)return;
+    try{
+      if(sessionStorage.getItem('gostore-catalog-intro'))return;
+      sessionStorage.setItem('gostore-catalog-intro','1');
+    }catch{
+      if(supplierIntroShown)return;
+    }
+    supplierIntroShown=true;
+    $('#supplier-status').insertAdjacentHTML('afterbegin','<span class="supplier-loading-brand" aria-hidden="true"><img class="supplier-loading-icon" src="/assets/favicon.svg" alt=""><img class="supplier-loading-logo" src="/assets/logo.svg" alt=""><img class="supplier-loading-logo supplier-loading-logo-dark" src="/assets/logo-white.svg" alt=""></span>');
+  },250):undefined;
   if(!append&&!resume){supplierPartialKey=null;supplierResults=[];supplierPage=0;supplierMore=false;$('#supplier-status').textContent='Бараа ачаалж байна…';$('#supplier-grid').innerHTML=Array.from({length:6},()=>'<div class="product-skeleton" aria-hidden="true"><span></span><i></i><i></i></div>').join('');}
   $('#supplier-paging').innerHTML='<span role="status">'+(append||resume?'Дараагийн бараануудыг ачаалж байна…':'')+'</span>';
   let failure=false,shown=resume;
@@ -264,7 +276,7 @@ async function loadSupplier(page=1,append=false){
       catch(e){if(request!==supplierLoadSequence)return;$('#supplier-status').textContent+=' Шинэчилж чадсангүй. Дараа дахин оролдоно уу.';}
     }
   }catch(e){if(request!==supplierLoadSequence)return;failure=true;if(!append&&!shown){supplierResults=[];$('#supplier-grid').replaceChildren();}$('#supplier-status').textContent=(supplierResults.length?supplierResults.length+' бараа харуулж байна · ':'')+e.message;}
-  finally{if(request===supplierLoadSequence){supplierBusy=false;$('#supplier-search button').disabled=false;$('#supplier-grid').removeAttribute('aria-busy');supplierLoadMoreControl(failure?page:null,append);}}
+  finally{clearTimeout(brandTimer);if(request===supplierLoadSequence){supplierBusy=false;$('#supplier-search button').disabled=false;$('#supplier-grid').removeAttribute('aria-busy');supplierLoadMoreControl(failure?page:null,append);}}
 }
 
 function showSupplier(id){location.assign('/v/'+encodeURIComponent(id.replace(/^abb-/,'')));}
