@@ -59,7 +59,8 @@ function supplierHomeNewYearShelf(){
 function renderSupplierNewYearDeals(){
   const shelf=supplierHomeNewYearShelf(),grid=shelf?.querySelector('#new-year-deals-grid');
   if(!grid)return;
-  const products=supplierResults.filter(p=>p.new_year_deal===true&&!window.productPolicyBlocked(p)&&supplierCardDiscount(p,Number(p.mnt||p.approx_mnt)));
+  const source=window.homeFeed?.seasonalProducts()??supplierResults;
+  const products=source.filter(p=>p.new_year_deal===true&&p.price_status!=='unavailable'&&!window.productPolicyBlocked(p)&&supplierCardDiscount(p,Number(p.mnt||p.approx_mnt)));
   const preview=products.slice(0,6),hasMore=products.length>preview.length;
   const expanded=hasMore&&shelf.hasAttribute('data-expanded');
   shelf.hidden=!products.length;

@@ -62,7 +62,8 @@ window.homeFeed=(()=>{
       pool=result;
       ordered=core.orderProducts(pool.products.filter(p=>!window.productPolicyBlocked(p)),snapshot.seen);
     }
-    return {...pool,...core.pageProducts(ordered,page),total:ordered.length};
+    const products=supplierHomeNewYearShelf()?ordered.filter(p=>p.new_year_deal!==true):ordered;
+    return {...pool,...core.pageProducts(products,page),total:products.length};
   }
   const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
     for(const entry of entries){
@@ -107,5 +108,5 @@ window.homeFeed=(()=>{
     if(pathIsHome())void loadSupplier(1);
     else renderRecent();
   });
-  return {load,observe,renderRecent};
+  return {load,observe,renderRecent,seasonalProducts:()=>ordered?.filter(p=>p.new_year_deal===true)};
 })();
