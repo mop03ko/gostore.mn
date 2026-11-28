@@ -6,12 +6,14 @@ import {
   Linking,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   Vibration,
 } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import Constants from "expo-constants";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -35,6 +37,13 @@ const startUrl =
     : "https://gostore.mn/warehouse/ulaanbaatar/";
 
 function StaffApp() {
+  const { width, height, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const contentWidth = width - insets.left - insets.right;
+  const contentHeight = height - insets.top - insets.bottom;
+  const compact = contentWidth < 390 || contentHeight < 500;
+  const scannerSideBySide = contentWidth >= 500 && width > height;
+  const enlargedText = fontScale >= 1.35;
   const scanSound=useAudioPlayer(require('./assets/scan.wav'));
   const web = useRef<WebView<{}>>(null),
     lastUrl = useRef(startUrl),
@@ -201,22 +210,32 @@ function StaffApp() {
       : [];
   return (
     <SafeAreaView style={s.safe} edges={["top", "bottom", "left", "right"]}>
-      <StatusBar style="dark" />
+      <StatusBar style={scanner ? "light" : "dark"} />
       <View style={s.header}>
-        <View style={s.brand}>
-          <Text style={s.title}>{config?.title}</Text>
-          <Text style={s.subtitle}>{config?.subtitle}</Text>
+        <View style={[s.headerContent, compact && s.compactHeader]}>
+          <View style={s.brand}>
+            <Text numberOfLines={2} style={[s.title, compact && s.compactTitle]}>{config?.title}</Text>
+            <Text numberOfLines={2} style={s.subtitle}>{config?.subtitle}</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={"Мэдэгдэл: " + push.status}
+            accessibilityState={{ disabled: push.busy }}
+            style={[s.action, s.notificationAction]}
+            onPress={push.show}
+            disabled={push.busy}
+          >
+            <Text style={s.notificationText}>{push.busy ? "…" : "Мэдэгдэл"}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Хуудсыг шинэчлэх"
+            style={s.action}
+            onPress={reload}
+          >
+            <Text style={s.actionText}>↻</Text>
+          </Pressable>
         </View>
-        <Pressable accessibilityLabel={"Мэдэгдэл: "+push.status} style={s.action} onPress={push.show} disabled={push.busy}>
-          <Text style={{fontSize:13,color:'#262263',fontWeight:'700'}}>{push.busy?'…':'Мэдэгдэл'}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityLabel="Хуудсыг шинэчлэх"
-          style={s.action}
-          onPress={reload}
-        >
-          <Text style={s.actionText}>↻</Text>
-        </Pressable>
       </View>
       <View style={s.body}>
         <WebView<{}>
@@ -274,102 +293,118 @@ function StaffApp() {
         {loading && (
           <View pointerEvents="none" style={s.loading}>
             <ActivityIndicator color="#FA641B" />
-            <Text style={s.muted}>Ачаалж байна…</Text>
+            <Text style={[s.muted, s.loadingText]}>Ачаалж байна…</Text>
           </View>
         )}
         {error && (
-          <View style={s.error}>
-            <Text style={s.errorTitle}>Холболт тасарлаа</Text>
-            <Text style={s.errorBody}>
-              Интернэтээ шалгаад дахин холбоно уу. Өмнөх үйлдэл илгээгдсэн бол
-              үр дүнг шалгаж байж давтана.
-            </Text>
-            <Pressable
-              style={s.primary}
-              onPress={() => {
-                setError(false);
-                web.current?.reload();
-              }}
-            >
-              <Text style={s.primaryText}>Дахин холбогдох</Text>
-            </Pressable>
-          </View>
+          <ScrollView style={s.error} contentContainerStyle={s.errorContent}>
+            <View style={s.errorCard}>
+              <Text style={s.errorTitle}>Холболт тасарлаа</Text>
+              <Text style={s.errorBody}>
+                Интернэтээ шалгаад дахин холбоно уу. Өмнөх үйлдэл илгээгдсэн бол
+                үр дүнг шалгаж байж давтана.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                style={s.primary}
+                onPress={() => {
+                  setError(false);
+                  web.current?.reload();
+                }}
+              >
+                <Text style={s.primaryText}>Дахин холбогдох</Text>
+              </Pressable>
+            </View>
+          </ScrollView>
         )}
       </View>
       <View style={s.nav}>
-        {tabs.map(([id, title]) => (
-          <Pressable
-            key={id}
-            accessibilityRole="button"
-            disabled={!authenticated}
-            style={[s.tab, !authenticated && s.disabled]}
-            onPress={() => navigate(id)}
-          >
-            <Text style={s.tabText}>{title}</Text>
-          </Pressable>
-        ))}
-        {variant === "warehouse" && (
-          <>
+        <View style={[s.navContent, compact && s.compactNav, enlargedText && s.wrapNav]}>
+          {tabs.map(([id, title]) => (
             <Pressable
+              key={id}
               accessibilityRole="button"
-              style={[s.tab, !canBack && s.disabled]}
-              disabled={!canBack}
-              onPress={() => web.current?.goBack()}
-            >
-              <Text style={s.tabText}>← Буцах</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              style={[s.scan, !authenticated && s.disabled]}
               disabled={!authenticated}
-              onPress={() => void openScanner()}
+              style={[s.tab, enlargedText && s.wrapTab, !authenticated && s.disabled]}
+              onPress={() => navigate(id)}
             >
-              <Text style={s.primaryText}>QR уншуулах</Text>
+              <Text style={s.tabText}>{title}</Text>
             </Pressable>
-          </>
-        )}
+          ))}
+          {variant === "warehouse" && (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                style={[s.tab, !canBack && s.disabled]}
+                disabled={!canBack}
+                onPress={() => web.current?.goBack()}
+              >
+                <Text style={s.tabText}>← Буцах</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                style={[s.scan, !authenticated && s.disabled]}
+                disabled={!authenticated}
+                onPress={() => void openScanner()}
+              >
+                <Text style={s.primaryText}>QR уншуулах</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
       </View>
       <Modal
         visible={scanner}
         animationType="slide"
+        supportedOrientations={["portrait", "portrait-upside-down", "landscape-left", "landscape-right"]}
         onRequestClose={closeScanner}
       >
         <SafeAreaView style={s.scanner}>
-          <View style={s.scanHeader}>
+          <View style={[s.scanHeader, compact && s.compactScanHeader]}>
             <Text style={s.scanTitle}>Захиалга эсвэл багцын QR</Text>
-            <Pressable style={s.action} onPress={closeScanner}>
+            <Pressable accessibilityRole="button" style={s.action} onPress={closeScanner}>
               <Text style={s.primaryText}>Хаах</Text>
             </Pressable>
           </View>
-          {scanner && permission?.granted && (
-            <CameraView
-              style={s.camera}
-              facing="back"
-              autofocus="on"
-              enableTorch={torch}
-              zoom={zoom}
-              onMountError={() => {setTorch(false);setScanStatus("Камер ассангүй. Эрхээ шалгаад дахин нээнэ үү.");}}
-              barcodeScannerSettings={{
-                barcodeTypes: qrOnly ? ["qr"] : ["qr", "code128", "code39"],
-              }}
-              onBarcodeScanned={(r) => scanned(r.data)}
-            />
-          )}
-          <Text accessibilityLiveRegion="polite" style={s.scanResult}>{scanStatus}</Text>
-          <View style={s.scanControls}><Pressable style={s.scanButton} onPress={webScannerFallback}><Text style={s.primaryText}>Вэб камер / Зургаас унших</Text></Pressable></View>
-          <View style={s.scanControls}>
-            <Pressable accessibilityLabel="Камерын гэрэл" accessibilityState={{selected:torch}} style={s.scanButton} onPress={()=>setTorch(!torch)}><Text style={s.primaryText}>{torch?"Гэрэл унтраах":"Гэрэл асаах"}</Text></Pressable>
-            <Pressable style={s.scanButton} onPress={()=>setQrOnly(!qrOnly)}><Text style={s.primaryText}>{qrOnly?"Зөвхөн QR":"QR + Бар код"}</Text></Pressable>
+          <View style={[s.scannerBody, scannerSideBySide && s.scannerLandscape]}>
+            <View style={s.cameraPanel}>
+              {scanner && permission?.granted && (
+                <CameraView
+                  style={s.camera}
+                  facing="back"
+                  autofocus="on"
+                  enableTorch={torch}
+                  zoom={zoom}
+                  onMountError={() => {
+                    setTorch(false);
+                    setScanStatus("Камер ассангүй. Эрхээ шалгаад дахин нээнэ үү.");
+                  }}
+                  barcodeScannerSettings={{
+                    barcodeTypes: qrOnly ? ["qr"] : ["qr", "code128", "code39"],
+                  }}
+                  onBarcodeScanned={(r) => scanned(r.data)}
+                />
+              )}
+            </View>
+            <ScrollView
+              style={scannerSideBySide ? s.scanSidebar : [s.scanBottom, { maxHeight: Math.round(contentHeight * 0.47) }]}
+              contentContainerStyle={s.scanCommandArea}
+              showsVerticalScrollIndicator={false}
+            >
+              <Text accessibilityLiveRegion="polite" style={s.scanResult}>{scanStatus}</Text>
+              <View style={s.scanControls}><Pressable accessibilityRole="button" style={s.scanButton} onPress={webScannerFallback}><Text style={s.scanButtonText}>Вэб камер / Зургаас унших</Text></Pressable></View>
+              <View style={s.scanControls}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Камерын гэрэл" accessibilityState={{selected:torch}} style={s.scanButton} onPress={()=>setTorch(!torch)}><Text style={s.scanButtonText}>{torch?"Гэрэл унтраах":"Гэрэл асаах"}</Text></Pressable>
+                <Pressable accessibilityRole="button" style={s.scanButton} onPress={()=>setQrOnly(!qrOnly)}><Text style={s.scanButtonText}>{qrOnly?"Зөвхөн QR":"QR + Бар код"}</Text></Pressable>
+              </View>
+              <View style={s.scanControls}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Багасгах" style={[s.scanButton,s.zoomButton]} onPress={()=>setZoom(Math.max(0,zoom-.05))}><Text style={s.scanButtonText}>−</Text></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Томруулалтыг сэргээх" style={s.scanButton} onPress={()=>setZoom(0)}><Text style={s.scanButtonText}>Томруулалт {Math.round(zoom*100)}%</Text></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Томруулах" style={[s.scanButton,s.zoomButton]} onPress={()=>setZoom(Math.min(.5,zoom+.05))}><Text style={s.scanButtonText}>+</Text></Pressable>
+              </View>
+              <Text style={s.scanHint}>Код унших нь мэдээллийг нээнэ. Хүлээн авалт, илгээлтийг агуулахын хуудсанд батална.</Text>
+            </ScrollView>
           </View>
-          <View style={s.scanControls}>
-            <Pressable accessibilityLabel="Багасгах" style={s.scanButton} onPress={()=>setZoom(Math.max(0,zoom-.05))}><Text style={s.primaryText}>−</Text></Pressable>
-            <Pressable accessibilityLabel="Томруулалтыг сэргээх" style={s.scanButton} onPress={()=>setZoom(0)}><Text style={s.primaryText}>Томруулалт {Math.round(zoom*100)}%</Text></Pressable>
-            <Pressable accessibilityLabel="Томруулах" style={s.scanButton} onPress={()=>setZoom(Math.min(.5,zoom+.05))}><Text style={s.primaryText}>+</Text></Pressable>
-          </View>
-          <Text style={s.scanHint}>
-            Код унших нь мэдээллийг нээнэ. Хүлээн авалт, илгээлтийг агуулахын
-            хуудсанд батална.
-          </Text>
         </SafeAreaView>
       </Modal>
       {privacy && (
@@ -391,22 +426,32 @@ export default function App() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#fff" },
   header: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
     borderBottomWidth: 1,
     borderBottomColor: "#e9ecf2",
   },
-  brand: { flex: 1 },
+  headerContent: {
+    width: "100%",
+    maxWidth: 980,
+    alignSelf: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  compactHeader: { paddingHorizontal: 12, paddingVertical: 3, gap: 4 },
+  brand: { flex: 1, minWidth: 0 },
   title: { fontSize: 19, fontWeight: "800", color: "#262263" },
+  compactTitle: { fontSize: 17 },
   subtitle: { fontSize: 12, color: "#68748a", marginTop: 3 },
   action: {
-    minWidth: 46,
-    minHeight: 46,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
   },
+  notificationAction: { maxWidth: "31%", paddingHorizontal: 3 },
+  notificationText: { fontSize: 13, color: "#262263", fontWeight: "700", textAlign: "center" },
   actionText: { fontSize: 29, color: "#262263" },
   body: { flex: 1 },
   web: { flex: 1 },
@@ -414,6 +459,7 @@ const s = StyleSheet.create({
     position: "absolute",
     top: 10,
     alignSelf: "center",
+    maxWidth: "90%",
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -422,14 +468,19 @@ const s = StyleSheet.create({
     backgroundColor: "#fff",
   },
   muted: { fontSize: 13, color: "#68748a" },
+  loadingText: { flexShrink: 1 },
   error: {
     ...StyleSheet.absoluteFill,
     backgroundColor: "#f5f6fa",
+  },
+  errorContent: {
+    flexGrow: 1,
     justifyContent: "center",
     alignItems: "center",
-    padding: 28,
+    padding: 18,
   },
-  errorTitle: { fontSize: 23, fontWeight: "700", color: "#262263" },
+  errorCard: { width: "100%", maxWidth: 460, alignItems: "center" },
+  errorTitle: { fontSize: 23, fontWeight: "700", color: "#262263", textAlign:"center" },
   errorBody: {
     fontSize: 16,
     lineHeight: 24,
@@ -438,41 +489,64 @@ const s = StyleSheet.create({
     color: "#56627b",
   },
   primary: { padding: 16, backgroundColor: "#262263", borderRadius: 14 },
-  primaryText: { color: "#fff", fontWeight: "700", fontSize: 15 },
+  primaryText: { color: "#fff", fontWeight: "700", fontSize: 15, textAlign: "center" },
   nav: {
-    flexDirection: "row",
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 5,
     borderTopWidth: 1,
     borderTopColor: "#e9ecf2",
   },
+  navContent: {
+    flexDirection: "row",
+    width: "100%",
+    maxWidth: 980,
+    alignSelf: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    gap: 6,
+  },
+  compactNav: { paddingHorizontal: 8, paddingVertical: 4, gap: 4 },
+  wrapNav: { flexWrap: "wrap" },
+  wrapTab: { flexGrow: 1, flexShrink: 0, flexBasis: "40%" },
   tab: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 44,
+    minWidth: 0,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 12,
     backgroundColor: "#f3f5fa",
   },
-  tabText: { fontSize: 13, fontWeight: "700", color: "#262263" },
+  tabText: { fontSize: 13, fontWeight: "700", color: "#262263", textAlign: "center" },
   disabled: { opacity: 0.4 },
   scan: {
     flex: 2,
-    minHeight: 46,
+    minHeight: 44,
+    minWidth: 0,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#262263",
     borderRadius: 12,
   },
-  scanResult: {color:"#ffffff",fontSize:17,padding:14,textAlign:"center"},
-  scanControls: {flexDirection:"row",gap:8,paddingHorizontal:12,paddingBottom:8},
-  scanButton: {flex:1,minHeight:48,backgroundColor:"#ff641b",borderRadius:12,alignItems:"center",justifyContent:"center",padding:8},
   scanner: { flex: 1, backgroundColor: "#17152f" },
-  scanHeader: { padding: 14, flexDirection: "row", alignItems: "center" },
-  scanTitle: { flex: 1, color: "#fff", fontSize: 18, fontWeight: "700" },
+  scanHeader: { paddingHorizontal: 16, paddingVertical: 6, gap: 8, flexDirection: "row", alignItems: "center" },
+  compactScanHeader: { paddingHorizontal: 10, paddingVertical: 2 },
+  scanTitle: { flex: 1, minWidth: 0, color: "#fff", fontSize: 17, fontWeight: "700" },
+  scannerBody: { flex: 1, gap: 6 },
+  scannerLandscape: { flexDirection: "row" },
+  cameraPanel: { flex: 1, minWidth: 0, minHeight: 80, backgroundColor: "#0d0b1f" },
   camera: { flex: 1 },
-  scanHint: { color: "#fff", padding: 22, fontSize: 15, lineHeight: 23 },
+  scanSidebar: { flex: 0, width: "42%", maxWidth: 330, minHeight: 0 },
+  scanBottom: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
+  scanCommandArea: { width: "100%", maxWidth: 630, alignSelf: "center", paddingHorizontal: 10, paddingTop: 4, paddingBottom: 8, gap: 6 },
+  scanResult: { color:"#fff",fontSize:15,textAlign:"center",paddingVertical:4 },
+  scanControls: { flexDirection:"row",gap:6 },
+  scanButton: { flex:1,minWidth:0,minHeight:44,backgroundColor:"#ff641b",borderRadius:10,alignItems:"center",justifyContent:"center",padding:6 },
+  scanButtonText: { color: "#201942", fontWeight: "700", fontSize: 14, textAlign: "center" },
+  zoomButton: { flex: 0, minWidth: 44 },
+  scanHint: { color: "#dedbef", fontSize: 13, lineHeight: 18 },
   privacy: {
     ...StyleSheet.absoluteFill,
     backgroundColor: "#f5f6fa",
