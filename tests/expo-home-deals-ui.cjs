@@ -6,6 +6,9 @@ const base = process.env.MOBILE_WEB_BASE || 'http://localhost:8093';
 assert.match(base, /^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
 const categories = require('../gostoremn/src/lib/discovery.json');
 const expires = Math.floor(Date.now() / 1000) + 3600;
+const womenQuery = '女士晚礼服连衣裙', menQuery = '男士礼服西装套装';
+const festiveQueries = new Set([womenQuery, menQuery]);
+const holidayActive = Date.now() >= Date.parse('2026-11-28T00:00:00+08:00') && Date.now() < Date.parse('2027-01-09T00:00:00+08:00');
 function product(id, name, discount = true) {
   return { id: `tb-${id}`, name, image: categories[id % categories.length].image, mnt: 20000, cny: 40, min_qty: 1, step: 1, variants: [], sellable: true,
     ...(discount ? { card_discount: { current_mnt: 20000, was_mnt: 40000, percent: 50, expires } } : {}) };
@@ -28,7 +31,11 @@ const deals = Array.from({ length: 8 }, (_, i) => product(123450 + i, `Deal ${i}
       if (action === 'supplier-deals') json = { products: [...deals, product(987650, 'No discount', false), { ...product(987651, 'Expired deal'), card_discount: { ...deals[0].card_discount, expires: 1 } }], more: false, cache_ttl: 300 };
       if (action === 'supplier-search') {
         const q = params.get('q');
-        if (q === categories[0].query) {
+        if (q === womenQuery) {
+          json = { products: [product(987652, 'Evening Gown', false), product(987653, 'Evening Dress Rental', false)], more: false, cache_ttl: 300 };
+        } else if (q === menQuery) {
+          json = { products: [product(987654, 'Three-Piece Suit'), product(987655, 'Suit Fabric by the Yard', false)], more: false, cache_ttl: 300 };
+        } else if (q === categories[0].query) {
           await new Promise(resolve => setTimeout(resolve, 800)); // Race a slower category against a later selection.
           json = { products: [product(887650, 'Home discount'), product(887651, 'Home regular', false)], more: false, cache_ttl: 300 };
         } else if (q === categories[1].query) json = { products: [product(887660, 'Second category discount'), product(887661, 'Second regular', false)], more: false, cache_ttl: 300 };
@@ -49,6 +56,14 @@ const deals = Array.from({ length: 8 }, (_, i) => product(123450 + i, `Deal ${i}
     assert.equal(await page.getByText('Expired deal', { exact: true }).count(), 0);
     assert.equal(requests.filter(r => r.action === 'supplier-deals').length, 1, 'Highlights reuse the one feed request');
     assert.equal(requests.filter(r => ['campaign', 'supplier-recommend', 'supplier-free-shipping'].includes(r.action)).length, 0);
+    if (holidayActive) {
+      await page.getByTestId('holiday-outfits-women').getByRole('button', { name: 'Evening Gown', exact: true }).waitFor();
+      const men = page.getByTestId('holiday-outfits-men');
+      await men.getByRole('button', { name: 'Three-Piece Suit', exact: true }).waitFor();
+      assert.match(await men.innerText(), /50%/);
+      assert.equal(await page.getByText('Evening Dress Rental', { exact: true }).count(), 0);
+      assert.equal(await page.getByText('Suit Fabric by the Yard', { exact: true }).count(), 0);
+    }
     fs.mkdirSync('output/home-deals', { recursive: true });
     await page.screenshot({ path: 'output/home-deals/light-390.png', timeout: 60000 });
     const client = await context.newCDPSession(page);
@@ -59,7 +74,7 @@ const deals = Array.from({ length: 8 }, (_, i) => product(123450 + i, `Deal ${i}
     await page.waitForTimeout(400);
     assert.ok(await carousel.evaluate(e => e.scrollLeft) > 30, 'Inner carousel scrolls');
     assert.equal(await page.getByTestId('home-category-pager').evaluate(e => e.scrollLeft), 0, 'Inner carousel does not change category');
-    assert.equal(requests.filter(r => r.action === 'supplier-search').length, 0, 'No adjacent category prefetch');
+    assert.equal(requests.filter(r => r.action === 'supplier-search' && !festiveQueries.has(r.q)).length, 0, 'No adjacent category prefetch');
     await tabs.getByRole('tab', { name: categories[0].name, exact: true }).click();
     await tabs.getByRole('tab', { name: categories[1].name, exact: true }).click();
     await page.getByRole('button', { name: 'Second category discount', exact: true }).first().waitFor();
@@ -155,6 +170,14 @@ const deals = Array.from({ length: 8 }, (_, i) => product(123450 + i, `Deal ${i}
     assert.equal(await tabs.count(), 0, 'Explicit search remains an unrestricted search');
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await activePage.getByTestId('home-deal-highlights').waitFor();
+    if (holidayActive) {
+      await page.getByRole('link', { name: 'Эмэгтэй гоёлын даашинз бүгдийг үзэх', exact: true }).click();
+      await page.getByTestId('brand-result-heading').getByText('Эмэгтэй гоёлын даашинз', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Evening Gown', exact: true }).waitFor();
+      assert.equal(await page.getByText('Evening Dress Rental', { exact: true }).count(), 0);
+      await page.goto(base, { waitUntil: 'domcontentloaded' });
+      await activePage.getByTestId('home-deal-highlights').waitFor();
+    }
     await page.getByTestId('home-category-tabs').getByRole('tab', { name: 'Электроник', exact: true }).click();
     await activePage.getByTestId('home-subcategories').getByRole('button', { name: 'Утасны хамгаалалтын шил', exact: true }).click();
     await page.getByTestId('brand-result-heading').getByText('Утасны хамгаалалтын шил', { exact: true }).waitFor();

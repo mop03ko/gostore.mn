@@ -22,15 +22,16 @@ export function createHomeVisit(owner: string) {
   });
   let ordered: Promise<HomeResults> | undefined;
   const viewed = new Set<string>();
+  const read = () => ordered ??= Promise.all([catalog<HomeResults>("supplier-deals", { page: 1, pool: 1 }), history.load()])
+    .then(([result, snapshot]) => result.scope === "home_deals_pool" ? { ...result, products: mixHomeDeals(result.products, snapshot) } : result)
+    .catch(error => { ordered = undefined; throw error; });
   return {
     history,
     syncAvailable,
     setActive(value: boolean) { active = value; },
+    async dealIds() { return new Set((await read()).products.map(product => product.id)); },
     async page(page: number, signal: AbortSignal): Promise<HomeResults> {
-      ordered ??= Promise.all([catalog<HomeResults>("supplier-deals", { page: 1, pool: 1 }), history.load()])
-        .then(([result, snapshot]) => result.scope === "home_deals_pool" ? { ...result, products: mixHomeDeals(result.products, snapshot) } : result)
-        .catch(error => { ordered = undefined; throw error; });
-      const result = await ordered;
+      const result = await read();
       if (signal.aborted) return { products: [], more: false };
       if (result.scope === "home_deals_pool") return { ...result, ...pageProducts(result.products, page) };
       return page === 1 ? result : catalog<HomeResults>("supplier-deals", { page }, signal);

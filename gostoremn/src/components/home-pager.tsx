@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps,
 import { Animated, AppState, FlatList, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { CarouselTouch, HomeCategories, HomeCategoryPhotos, HomeDealHighlights, HomeSubcategories, homeCategories, homeDealGroups } from "./home-deals";
-import { HomeNewYear } from "./home-new-year";
+import { HomeNewYear, homeNewYearActive } from "./home-new-year";
+import { HomeHolidayOutfits } from "./home-holiday-outfits";
 import { DiscoveryCard } from "./discovery";
 import { Busy, Button, Copy, ErrorBox } from "./ui";
 import { catalog } from "@/lib/api";
@@ -149,7 +150,9 @@ function CategoryFeed({ index, active, focused, visit, initial, onSave, onSelect
         {visit.syncAvailable && <View style={{ paddingHorizontal:5 }}><Pressable accessibilityRole="switch" accessibilityState={{checked:sync,disabled:syncBusy}} disabled={syncBusy} onPress={() => void changeSync()} style={{ minHeight:40,justifyContent:"center" }}><Text style={{ color:c.navy,fontWeight:"700" }}>Веб, аппын түүхийн синк · {sync ? "Асаалттай" : "Унтраалттай"}</Text></Pressable><Text style={{ color:c.muted,fontSize:12 }}>{syncError || "Асаахад сүүлийн 7 хоногт харагдсан, нээсэн барааг бүртгэлтэй холбоно."}</Text></View>}
         <View onLayout={event => { const box = event.nativeEvent.layout; highlightsLayout.current = {...highlightsLayout.current,top:box.y+padding,height:box.height};updateHighlights(); }}>
           <HomeDealHighlights groups={featuredGroups} visible={active && focused && highlightsVisible} onVisible={see} onOpen={open} />
-        </View><HomeCategoryPhotos onSelect={onSelect} /></>}
+        </View>
+        {homeNewYearActive() && <HomeHolidayOutfits active={active && focused && (data.page > 0 || !!error)} visit={visit} onOpen={open} />}
+        <HomeCategoryPhotos onSelect={onSelect} /></>}
       <View testID="home-deals-heading" style={{ padding: 5, gap: 6 }}><Text accessibilityRole="header" style={{ color: c.navy, fontSize: compact ? 18 : 21, fontWeight: "800" }}>{index ? homeCategories[index].name : "Хямдралтай бараа"}</Text><Text style={{ color: c.muted, fontSize: 12 }}>{index ? "Ангиллын бүх бараа · Ангиллыг хоёр тийш шударна уу" : "Бодит үнэ буурсан бараа · Ангиллыг хоёр тийш шударна уу"}</Text></View>
       {index > 0 && <HomeSubcategories categoryId={homeCategories[index].id} />}
       {stale && <Copy>Мэдээллийг шинэчилж байна…</Copy>}<ErrorBox message={error} retry={() => setRetry(x => x + 1)} />

@@ -13,7 +13,7 @@ import type { Product } from "@/lib/types";
 
 export const homeCategories = [{ id: "all", name: "Хямдрал", query: "__all__", image: "" }, ...categories];
 export const CarouselTouch = createContext<((active: boolean) => void) | null>(null);
-function HomeCarousel(props: ComponentProps<typeof ScrollView>) {
+export function HomeCarousel(props: ComponentProps<typeof ScrollView>) {
   const touch = use(CarouselTouch);
   return <ScrollView {...props} nestedScrollEnabled directionalLockEnabled onTouchStart={() => touch?.(true)} onTouchEnd={() => touch?.(false)} onTouchCancel={() => touch?.(false)} />;
 }

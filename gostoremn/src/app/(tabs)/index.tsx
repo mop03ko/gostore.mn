@@ -16,6 +16,7 @@ import { DiscoveryCard, categories } from "@/components/discovery";
 import { HomeWarehouseLinks } from "@/components/home-deals";
 import { HomePager } from "@/components/home-pager";
 import { catalog } from "@/lib/api";
+import { holidayOutfitGroups, matchesHolidayOutfit } from "@/lib/holiday-outfits";
 import type { Product } from "@/lib/types";
 import { useStore } from "@/lib/store";
 import { Button, Busy, Copy, ErrorBox } from "@/components/ui";
@@ -23,6 +24,7 @@ import { PromoPopup } from "@/components/promo-popup";
 const categoryNames = new Map(categories.flatMap(category =>
   [category, ...category.children].map(item => [item.query, item.name] as const)
 ));
+for (const group of holidayOutfitGroups) categoryNames.set(group.query, group.title);
 
 type Results = {
   products: Product[];
@@ -69,6 +71,8 @@ function Shop({ initialQuery, initialImage = "" }: { initialQuery: string; initi
       sort,
       ...(image ? { image } : {}),
     };
+    const outfitGroup = !image ? holidayOutfitGroups.find(group => group.query === query) : undefined;
+    const matchingProducts = (products: Product[]) => outfitGroup ? products.filter(p => matchesHolidayOutfit(p, outfitGroup)) : products;
     void (async () => {
       try {
         let r = await catalog<Results>(
@@ -83,13 +87,14 @@ function Shop({ initialQuery, initialImage = "" }: { initialQuery: string; initi
           router.replace({ pathname: "/product/[id]", params: { id: product[1] } });
           return;
         }
-        if (page === 1 && r.notice && !r.products.length) setError(r.notice);
+        const initial = matchingProducts(r.products);
+        if (page === 1 && r.notice && !initial.length) setError(r.notice);
         setItems((prev) =>
           page === 1
-            ? r.products
+            ? initial
             : [
                 ...prev,
-                ...r.products.filter((p) => !prev.some((v) => v.id === p.id)),
+                ...initial.filter((p) => !prev.some((v) => v.id === p.id)),
               ],
         );
         setMore(r.more);
@@ -101,12 +106,13 @@ function Shop({ initialQuery, initialImage = "" }: { initialQuery: string; initi
             controller.signal,
           );
           if (g !== generation.current) return;
+          const refreshed = matchingProducts(r.products);
           setItems((prev) =>
             page === 1
-              ? r.products
+              ? refreshed
               : [
                   ...prev.filter((p) => !r.products.some((v) => v.id === p.id)),
-                  ...r.products,
+                  ...refreshed,
                 ],
           );
           setMore(r.more);

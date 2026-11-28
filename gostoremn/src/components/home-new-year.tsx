@@ -8,8 +8,7 @@ import { NewYearMotion } from "./new-year-motion";
 const start = Date.parse("2026-11-28T00:00:00+08:00");
 const end = Date.parse("2027-01-09T00:00:00+08:00");
 
-function visible() {
-  const now = Date.now();
+export function homeNewYearActive(now = Date.now()) {
   return now >= start && now < end;
 }
 
@@ -17,9 +16,9 @@ export function HomeNewYear({ visiblePage, onHeight, onDeals }: { visiblePage: b
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(() => !AppState.currentState || AppState.currentState === "active");
   const [artReady, setArtReady] = useState(false);
-  const [active, setActive] = useState(visible);
+  const [active, setActive] = useState(homeNewYearActive);
   useEffect(() => {
-    const refresh = () => setActive(visible());
+    const refresh = () => setActive(homeNewYearActive());
     const subscription = AppState.addEventListener("change", (state) => {
       setForeground(state === "active");
       if (state === "active") refresh();
