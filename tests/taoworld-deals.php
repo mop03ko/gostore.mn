@@ -53,6 +53,8 @@ for($i=0;$i<60;$i++)$save((string)(930000000000+$i),10000,3000+$i*50,120);
 tw_deals_index_build();$p1=tw_catalog_deals(['page'=>1]);$p2=tw_catalog_deals(['page'=>2]);
 check(count($p1['products'])===TW_DEALS_PAGE&&$p1['more']&&count($p2['products'])===$p1['total']-TW_DEALS_PAGE&&!$p2['more']&&!array_intersect(array_column($p1['products'],'id'),array_column($p2['products'],'id')),'Index pages are disjoint');
 check($p1['products'][0]['card_discount']['percent']===70,'Largest cut leads the first page');
+$pool=tw_catalog_deals(['page'=>'1','pool'=>'1']);
+check($pool['scope']==='home_deals_pool'&&!$pool['more']&&array_column($pool['products'],'id')===array_column(array_merge($p1['products'],$p2['products']),'id')&&count($calls)===$before,'The complete home rotation pool reads the verified cache without fetching suppliers');
 // List cards keep named promotions for six hours and never carry coupon prices.
 $row=['item_id'=>'940000000001','mi_id'=>'list-940000000001','title'=>'Box','price'=>'20.00','coupon_price'=>'10.00','promotion_displays'=>[['promotion_info_list'=>[['promotion_name'=>'Store promotion']]]]];
 $card=tw_catalog_product($row,false,time()-1860);check($card['offers']['expires']>time()&&$card['offers']['promotions']===[['name'=>'Store promotion']]&&array_keys($card['offers'])===['expires','promotions'],'A 31-minute-old list keeps promotions, without coupon prices');

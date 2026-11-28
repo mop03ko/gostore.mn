@@ -72,7 +72,7 @@ function tw_deals_index_build(?int $now=null,bool $ifStale=false): array {
 // A page of deals. The index is rebuilt when missing or over an hour old (the worker normally keeps it
 // fresh). A product whose detail was saved again since the build is re-checked against that detail, so an
 // ended price cut disappears at once; discounts older than 24 hours are dropped.
-function tw_deals_from_index(int $page): array {
+function tw_deals_from_index(int $page,bool $pool=false): array {
     $c=supplier_snapshot_read(tw_deals_index_path());
     if(!is_array($c['data']['items']??null)||($c['time']??0)<time()-TW_DEALS_INDEX_FRESH){tw_deals_index_build(null,true);$c=supplier_snapshot_read(tw_deals_index_path());}
     $now=time();$items=[];
@@ -84,9 +84,9 @@ function tw_deals_from_index(int $page): array {
             $p=is_int($d['time']??null)&&is_array($d['data']??null)&&'tb-'.($d['data']['item_id']??'')===$p['id']?tw_deals_card($d['data'],$d['time']):null;
             if(!$p)continue;
         }
-        if(($p['card_discount']['expires']??0)>$now)$items[]=$p;
+        if(($p['card_discount']['expires']??0)>$now&&(!$pool||!product_policy_blocked($p)))$items[]=$p;
     }
     [$items,$seasonalCount]=tw_deals_new_year_first($items,$now);
-    $products=array_slice($items,($page-1)*TW_DEALS_PAGE,TW_DEALS_PAGE);
-    return tw_catalog_response(['products'=>$products,'page'=>$page,'total'=>count($items),'more'=>count($items)>$page*TW_DEALS_PAGE,'partial'=>false,'scope'=>'deals_index','verified_within'=>TW_DEALS_MAX_AGE,'new_year_count'=>$seasonalCount],(int)($c['time']??$now),600);
+    $products=$pool?$items:array_slice($items,($page-1)*TW_DEALS_PAGE,TW_DEALS_PAGE);
+    return tw_catalog_response(['products'=>$products,'page'=>$page,'total'=>count($items),'more'=>!$pool&&count($items)>$page*TW_DEALS_PAGE,'partial'=>false,'scope'=>$pool?'home_deals_pool':'deals_index','verified_within'=>TW_DEALS_MAX_AGE,'new_year_count'=>$seasonalCount],(int)($c['time']??$now),600);
 }

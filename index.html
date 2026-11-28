@@ -4,7 +4,7 @@
   <script>
     const homeQuery = new URLSearchParams(location.search);
     if (location.pathname === "/" && !["q","category","image","filter","brand","shop"].some(key => homeQuery.has(key)) && Number(homeQuery.get("page") || 1) === 1) {
-      window.gostoreFirstDeals = fetch("/api/index.php?action=supplier-deals&page=1", {credentials:"omit"}).catch(() => null);
+      window.gostoreFirstDeals = fetch("/api/index.php?action=supplier-deals&page=1&pool=1", {credentials:"omit"}).catch(() => null);
     }
   </script>
   <!-- Google Tag Manager: initialize the shared queue once before async loading. -->
@@ -138,8 +138,8 @@
   <meta name="theme-color" content="#132344">
   <meta name="description" content="GOStore — Хятадын дэлгүүрүүдээс бараа захиалж, хүргэлтийн явцаа нэг дор хянаарай.">
   <title>Gostore.mn — Сонголт нэг дор.</title>
-  <link rel="stylesheet" href="/app.css?v=52de85f8f9c6">
-  <script src="/app.js?v=3d2aa6fd619a" defer></script><link rel="preload" href="/assets/fonts/arimo-variable.woff2?v=20261027-woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/app.css?v=b11fa74055ad">
+  <script src="/app.js?v=a0820a52741e" defer></script><link rel="preload" href="/assets/fonts/arimo-variable.woff2?v=20261027-woff2" as="font" type="font/woff2" crossorigin>
 
   <link rel="stylesheet" href="/eleven-sale.css?v=20261109-six">
   <script src="/eleven-sale.js?v=20261128-wording" defer></script>
@@ -223,6 +223,10 @@
         <div class="hub-shortcuts"><a href="/cart" data-action="cart"><svg class="icon" aria-hidden="true"><use href="#i-bag"/></svg>Сагс<b data-hub-count="cart"></b></a><a href="/saved" data-action="favorites"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Хадгалсан<b data-hub-count="favorites"></b></a><a href="/account/orders" data-action="orders"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Ачаа хянах</a></div>
         <p class="hub-note"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>QPay-ээр төлнө. Каргоны төлбөрийг бараа сонгосон салбарт ирэхэд бодит жингээр тооцно.</p>
       </aside>
+    </section>
+    <section id="home-recent" class="container home-recent" aria-labelledby="home-recent-title" hidden>
+      <h2 id="home-recent-title">Сүүлд үзсэн</h2><ul></ul>
+      <div class="home-history-settings" hidden><label><input type="checkbox" data-home-sync> Веб, аппын түүхийг синк хийх</label><small>Асаахад сүүлийн 7 хоногт харагдсан, нээсэн барааг GOStore бүртгэлтэй холбож хадгална.</small><span role="status"></span></div>
     </section>
     <section id="new-year-deals" class="container new-year-deals" aria-labelledby="new-year-deals-title" hidden>
       <div class="section-heading">

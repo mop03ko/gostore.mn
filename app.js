@@ -605,7 +605,7 @@ function watchOrderPayment(o,scope=document.querySelector('#modal')){
 }
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.claimOrder){b.disabled=true;try{const r=savedRequests().find(x=>x.id===b.dataset.claimOrder);if(!r)return;await shopApi('customer-claim-order',{id:r.id,token:r.token});localStorage.setItem(REQUESTS_KEY,JSON.stringify(savedRequests().filter(x=>x.id!==r.id)));await storeServer.orders();toast('Захиалга бүртгэлтэй холбогдлоо');}catch(err){toast(err.message);}finally{b.disabled=false;}return;}const id=b.dataset.serverOrder||b.dataset.invoice;if(id){b.disabled=true;try{if(b.dataset.serverOrder&&b.closest('#modal'))closeModal();await viewServerOrder(id,!!b.dataset.invoice);}finally{b.disabled=false;}}});
 document.addEventListener('submit',async e=>{const f=e.target;if(f.id!=='server-cart-form')return;e.preventDefault();const submit=f.querySelector('[type="submit"]');submit.disabled=true;try{if(!customerAccount.require())return;const fields=Object.fromEntries(new FormData(f));fields.type='cart';fields.items=state.cart.map(x=>({...x}));f.dataset.requestToken ||= Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');fields.token=f.dataset.requestToken;fields.require_account=true;const result=await shopApi('order-create',fields);const requests=savedRequests().filter(x=>x.id!==result.order.id);requests.unshift({id:result.order.id,token:fields.token,title:fields.title});try{if(!window.customerAccount?.user)localStorage.setItem(REQUESTS_KEY,JSON.stringify(requests.slice(0,100)));}catch{throw Error('Хүсэлт серверт ирсэн боловч таны хөтөч хадгалж чадсангүй. Захиалгын дугаар: '+result.order.id);}state.cart=[];persist();toast('Хүсэлтийг амжилттай илгээлээ');storeServer.orders();}catch(e){const error=f.querySelector('#request-error');if(error)error.textContent=e.message;}finally{submit.disabled=false;}});
-window.catalogReady=(async()=>{if(!['http:','https:'].includes(location.protocol))return;try{const result=await shopApi('catalog');if(!Array.isArray(result.products))return;localProductsEnabled=result.local_products_enabled===true;document.querySelectorAll('[data-filter="local"]').forEach(el=>el.hidden=true);products.splice(0,products.length,...result.products);Object.assign(state,readState());qpayEnabled=result.qpay;storeServer.shipping=result.shipping;document.querySelectorAll('[data-image-search]').forEach(el=>el.hidden=!(result.supplier===true&&result.shipping?.image_search_enabled===true));storeServer.customer=result.customer;window.customerAccount?.setUser(result.customer);storeServer.ready=true;helpContent.help.html='<p class="modal-intro">Бараагаа сонгоод сагслан, QPay-ээр шууд төлнө.</p><ol class="help-list"><li>Бараа, хувилбар, тоо ширхэгээ сонгоно.</li><li>Сагсандаа нэмээд «Төлбөр тооцох» дарна. Барааны үнэ, үйлчилгээний хураамж шууд гарна.</li><li>QPay нэхэмжлэл гарснаас хойш 15 минутын дотор төлнө. Хятад доторх хүргэлт, олон улсын каргоны төлбөрийг бараа Улаанбаатарт ирэхэд бодит дүнгээр тооцож төлнө.</li><li>Бараагаа Улаанбаатар дахь каргоны хаягаас авах кодоороо авна.</li></ol>'+pickupHtml()+'<div class="info-box">'+(qpayEnabled?'Үнийн санал баталгаажмагц QPay QR эсвэл банкны апп-аар төлнө.':'QPay холболт одоогоор идэвхгүй байна.')+' Жишээ бараагаар төлбөр авахгүй.</div>';renderProducts();updateCounts();$('#catalog .sample-label').textContent='QPay · Улаанбаатарт хүргэлт';$('.preview-notice').innerHTML=icon('shield')+'<div><strong>Сагслаад шууд худалдан авна.</strong> '+esc(commerceUI.paymentText(result.shipping))+'</div>';helpContent.privacy.html='<p class="detail-copy">Вэб сайт Google Analytics болон Meta Pixel ашиглан хуудасны хандалт, зар сурталчилгааны үр дүнг хэмжинэ. Хуудасны хаяг, хөтөч болон төхөөрөмжийн мэдээлэл, cookie танигч эдгээр үйлчилгээнд дамжиж болно. Cookie болон мөрдөлтийг хөтөчийн тохиргоогоор хязгаарлаж болно.</p><p class="modal-intro">Сагс, хадгалсан барааг таны хөтөчид хадгална. Нэвтэрсэн үед өөр төхөөрөмжөөс үргэлжлүүлэхийн тулд таны бүртгэлд мөн хадгалж, бүртгэлээс гарахад энэ төхөөрөмжөөс арилгана. Бүртгэлийн нэр, имэйл, утас, хүргэлтийн хаяг болон захиалгыг GOStore-ийн серверт хадгална. Зургаар хайхад сонгосон зургийг TaoWorld-д дамжуулна; GOStore дээр хайлтын зургийг 7 хоног хүртэл хадгална. Бүртгэлд нэвтрэх нууц үгийг нууцалсан хэлбэрээр хадгална. Нэвтэрсэн хэрэглэгч өөрийн захиалгыг, админ захиалгын хүргэлтийн мэдээллийг харна. Эрээн агуулахын менежер хүлээн авагчийн нэр, код, бараа болон багцыг харна. Улаанбаатар агуулахын менежер барааг ангилж хүлээлгэн өгөхдөө холбоо барих утас, хүргэлтийн хаягийг ашиглана.</p><p class="detail-copy">Бүртгэлтэй холбогдсон захиалгаа өөр төхөөрөмжөөс нэвтэрч харж болно. Зочны хүсэлтийн түлхүүрийг зөвхөн энэ хөтөчид хадгална. Нууц үг, картын мэдээллийг тэмдэглэлд оруулахгүй.</p>';}catch{/* A static preview has no PHP endpoint. */}})();
+window.catalogReady=(async()=>{if(!['http:','https:'].includes(location.protocol))return;try{const result=await shopApi('catalog');if(!Array.isArray(result.products))return;localProductsEnabled=result.local_products_enabled===true;document.querySelectorAll('[data-filter="local"]').forEach(el=>el.hidden=true);products.splice(0,products.length,...result.products);Object.assign(state,readState());qpayEnabled=result.qpay;storeServer.shipping=result.shipping;document.querySelectorAll('[data-image-search]').forEach(el=>el.hidden=!(result.supplier===true&&result.shipping?.image_search_enabled===true));storeServer.customer=result.customer;window.customerAccount?.setUser(result.customer);storeServer.ready=true;helpContent.help.html='<p class="modal-intro">Бараагаа сонгоод сагслан, QPay-ээр шууд төлнө.</p><ol class="help-list"><li>Бараа, хувилбар, тоо ширхэгээ сонгоно.</li><li>Сагсандаа нэмээд «Төлбөр тооцох» дарна. Барааны үнэ, үйлчилгээний хураамж шууд гарна.</li><li>QPay нэхэмжлэл гарснаас хойш 15 минутын дотор төлнө. Хятад доторх хүргэлт, олон улсын каргоны төлбөрийг бараа Улаанбаатарт ирэхэд бодит дүнгээр тооцож төлнө.</li><li>Бараагаа Улаанбаатар дахь каргоны хаягаас авах кодоороо авна.</li></ol>'+pickupHtml()+'<div class="info-box">'+(qpayEnabled?'Үнийн санал баталгаажмагц QPay QR эсвэл банкны апп-аар төлнө.':'QPay холболт одоогоор идэвхгүй байна.')+' Жишээ бараагаар төлбөр авахгүй.</div>';renderProducts();updateCounts();$('#catalog .sample-label').textContent='QPay · Улаанбаатарт хүргэлт';$('.preview-notice').innerHTML=icon('shield')+'<div><strong>Сагслаад шууд худалдан авна.</strong> '+esc(commerceUI.paymentText(result.shipping))+'</div>';helpContent.privacy.html='<p class="detail-copy">Вэб сайт Google Analytics болон Meta Pixel ашиглан хуудасны хандалт, зар сурталчилгааны үр дүнг хэмжинэ. Хуудасны хаяг, хөтөч болон төхөөрөмжийн мэдээлэл, cookie танигч эдгээр үйлчилгээнд дамжиж болно. Cookie болон мөрдөлтийг хөтөчийн тохиргоогоор хязгаарлаж болно.</p><p class="modal-intro">Сагс, хадгалсан барааг таны хөтөчид хадгална. Нэвтэрсэн үед өөр төхөөрөмжөөс үргэлжлүүлэхийн тулд таны бүртгэлд мөн хадгалж, бүртгэлээс гарахад энэ төхөөрөмжөөс арилгана. Бүртгэлийн нэр, имэйл, утас, хүргэлтийн хаяг болон захиалгыг GOStore-ийн серверт хадгална. Зургаар хайхад сонгосон зургийг TaoWorld-д дамжуулна; GOStore дээр хайлтын зургийг 7 хоног хүртэл хадгална. Бүртгэлд нэвтрэх нууц үгийг нууцалсан хэлбэрээр хадгална. Нэвтэрсэн хэрэглэгч өөрийн захиалгыг, админ захиалгын хүргэлтийн мэдээллийг харна. Эрээн агуулахын менежер хүлээн авагчийн нэр, код, бараа болон багцыг харна. Улаанбаатар агуулахын менежер барааг ангилж хүлээлгэн өгөхдөө холбоо барих утас, хүргэлтийн хаягийг ашиглана.</p><p class="detail-copy">Бүртгэлтэй холбогдсон захиалгаа өөр төхөөрөмжөөс нэвтэрч харж болно. Зочны хүсэлтийн түлхүүрийг энэ хөтөчид хадгална. Нүүрэнд бараа давтахыг багасгахад сүүлийн 7 хоногийн үзсэн түүхийг ашиглана. Веб, аппын түүхийн синкийг асаасан үед энэ түүхийг бүртгэлтэй холбоно. Унтраахад бүртгэлд хадгалсан түүх арилна. Нууц үг, картын мэдээллийг тэмдэглэлд оруулахгүй.</p>';}catch{/* A static preview has no PHP endpoint. */}})();
 ;
 /* ==== phone-verification.js ==== */
 'use strict';
@@ -857,6 +857,258 @@ customerAccount.setUser(customerAccount.user);
 window.supplierBrands=[];
 window.supplierBrandHref=()=>'/official-stores';
 ;
+/* ==== gostoremn/src/lib/home-feed-core.js ==== */
+'use strict';
+(function () {
+  const days = 7 * 86400;
+  const batchSize = 24;
+  const validId = id => typeof id === 'string' && /^tb-[0-9]{5,20}$/.test(id);
+  const seconds = () => Math.floor(Date.now() / 1000);
+  const fresh = (at, now) => Number.isInteger(at) && at > now - days && at <= now + 300;
+  const storageKey = owner => 'gostore-home-history-v1:' + (owner || 'guest');
+
+  function mergeHistory(sources, now = seconds()) {
+    const seen = {}, opened = {};
+    for (const source of sources) {
+      for (const [id, at] of Object.entries(source?.seen || {})) {
+        if (validId(id) && fresh(at, now)) seen[id] = Math.max(seen[id] || 0, at);
+      }
+      for (const [id, item] of Object.entries(source?.opened || {})) {
+        if (validId(id) && fresh(item?.at, now) && typeof item.name === 'string' && item.name.trim() && item.at >= (opened[id]?.at || 0)) {
+          opened[id] = { at: item.at, name: item.name.trim().slice(0, 120) };
+        }
+      }
+    }
+    return {
+      seen: Object.fromEntries(Object.entries(seen).sort((a,b) => b[1]-a[1]).slice(0,1200)),
+      opened: Object.fromEntries(Object.entries(opened).sort((a,b) => b[1].at-a[1].at).slice(0,24)),
+    };
+  }
+
+  function orderProducts(products, seen, now = seconds(), random = Math.random) {
+    const unseen = [], older = [], used = new Set();
+    for (const product of products) {
+      if (!validId(product?.id) || used.has(product.id)) continue;
+      used.add(product.id);
+      (fresh(seen[product.id],now) ? older : unseen).push(product);
+    }
+    for (let i=unseen.length-1;i>0;i--) {
+      const j = Math.floor(random()*(i+1));
+      [unseen[i],unseen[j]] = [unseen[j],unseen[i]];
+    }
+    older.sort((a,b)=>seen[a.id]-seen[b.id]);
+    return [...unseen,...older];
+  }
+
+  function pageProducts(products, page) {
+    const offset = (page-1)*batchSize;
+    return { products: products.slice(offset,offset+batchSize), page, more: products.length > offset+batchSize };
+  }
+
+  function createHistory(owner, io) {
+    let history = mergeHistory([]), remote = mergeHistory([]), started, timer, syncing = false, changed = false, enabled = false;
+    let preferenceRevision = 0;
+    let writes = Promise.resolve();
+    const key = storageKey(owner);
+    const save = () => {
+      const value = JSON.stringify(history);
+      writes = writes.then(() => io.write(key,value)).catch(() => {});
+    };
+    const absorb = value => { history = mergeHistory([history,value]); save(); };
+    const differences = () => Object.entries(history.seen).flatMap(([id, at]) => {
+      const item = history.opened[id];
+      const opened = item && item.at > (remote.opened[id]?.at || 0);
+      return at > (remote.seen[id] || 0) || opened ? [{ id, at, ...(opened ? { name:item.name, opened_at:item.at } : {}) }] : [];
+    });
+    const schedule = (delay = 1200) => {
+      if (!enabled || !owner || !io.send || !io.isCurrent()) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void flush(),delay);
+    };
+    async function flush() {
+      if (!enabled || !owner || !io.send || !io.isCurrent() || syncing) return;
+      const events = differences().slice(0,48);
+      if (!events.length) return;
+      const revision = preferenceRevision;
+      syncing = true;
+      try {
+        const response = await io.send(owner,events);
+        if (revision !== preferenceRevision || !io.isCurrent()) return;
+        if (!response.enabled) { enabled = false; return; }
+        remote = mergeHistory([remote,response]);
+        absorb(remote);
+        if (differences().length) schedule(2000);
+      } catch { schedule(12000); }
+      finally { syncing = false; }
+    }
+    function load() {
+      if (started) return started;
+      const device = Promise.resolve().then(() => io.read(key)).then(raw => {
+        history = mergeHistory([JSON.parse(raw || '{}'),history]);
+        if (changed) save();
+      }).catch(() => {});
+      const revision = preferenceRevision;
+      const account = owner && io.fetch ? io.fetch().then(value => {
+        if (revision !== preferenceRevision || !io.isCurrent()) return;
+        enabled = value.enabled === true;
+        if (!enabled) return;
+        remote = mergeHistory([remote,value]);
+        absorb(remote);
+        schedule();
+      }).catch(() => {}) : Promise.resolve();
+      let timeout;
+      started = Promise.all([device,Promise.race([account,new Promise(resolve => { timeout=setTimeout(resolve,4500); })])]).then(() => {
+        clearTimeout(timeout);
+        if (owner) schedule();
+        return history;
+      });
+      return started;
+    }
+    function mark(products, opened = false) {
+      const at = seconds(), seen = {}, details = {};
+      for (const product of products) {
+        if (!validId(product?.id)) continue;
+        seen[product.id] = at;
+        if (opened && typeof product.name === 'string') details[product.id] = { at,name:product.name };
+      }
+      if (!Object.keys(seen).length) return;
+      changed = true;
+      history = mergeHistory([history,{ seen, opened:details }]);
+      void load().then(() => { save(); schedule(); });
+    }
+    async function setSync(next) {
+      if (!owner || !io.isCurrent()) return;
+      await load();
+      if (!io.isCurrent()) return;
+      clearTimeout(timer);
+      const revision = ++preferenceRevision;
+      const response = await io.send(owner,[],next);
+      if (revision !== preferenceRevision || !io.isCurrent()) return;
+      enabled = response.enabled === true;
+      remote = enabled ? mergeHistory([response]) : mergeHistory([]);
+      if (enabled) { absorb(remote); schedule(); }
+    }
+    return { load, mark, flush, setSync, syncEnabled: () => enabled, current: () => history };
+  }
+
+  const core = { createHistory, mergeHistory, orderProducts, pageProducts };
+  if (typeof module === 'object' && module.exports) module.exports = core;
+  else globalThis.homeFeedCore = core;
+})();
+;
+/* ==== home-feed.js ==== */
+'use strict';
+window.homeFeed=(()=>{
+  const core=window.homeFeedCore;
+  const owner=()=>window.customerAccount?.user?.id||'';
+  let currentOwner=null, history, pool=null, ordered, first=null, epoch=0;
+  const cardProducts=new Map(), observed=new WeakSet(), visibleTimers=new Map(), impressions=new Set();
+  const openedHost=()=>document.querySelector('#home-recent');
+  const accountHistory=()=>shopApi('customer-home-history').catch(()=>null);
+  function historyStore(id=currentOwner??owner(),initial){
+    if(currentOwner!==id){
+      currentOwner=id;
+      history=core.createHistory(id,{
+        read:key=>localStorage.getItem(key),write:(key,data)=>{
+          if(currentOwner===id)localStorage.setItem(key,JSON.stringify(core.mergeHistory([JSON.parse(localStorage.getItem(key)||'{}'),JSON.parse(data)])));
+        },isCurrent:()=>currentOwner===id,
+        fetch:async()=>{const result=initial||await accountHistory();if(result?.owner!==id)throw Error('History owner changed');return result;},
+        send:async(account,events,enabled)=>{
+          const response=await fetch('/api/index.php?action=customer-home-history',{
+            method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':shopCsrf},
+            body:JSON.stringify({owner:account,events,enabled}),keepalive:true,
+          });
+          if(!response.ok)throw Error('History sync failed');
+          return response.json();
+        },
+      });
+    }
+    return history;
+  }
+  function renderRecent(){
+    const host=openedHost();if(!host)return;
+    const home=pathIsHome();
+    const recent=home?Object.entries(history?.current().opened||{}).filter(([id,item])=>!window.productPolicyBlocked({id,name:item.name})).slice(0,6):[];
+    host.querySelector('ul').replaceChildren(...recent.map(([id,item])=>{
+      const row=document.createElement('li'), link=document.createElement('a');
+      link.href='/v/'+id;link.textContent=item.name;row.append(link);return row;
+    }));
+    const settings=host.querySelector('.home-history-settings');
+    settings.hidden=!home||!currentOwner;
+    settings.querySelector('input').checked=history?.syncEnabled()===true;
+    host.hidden=!recent.length&&settings.hidden;
+  }
+  function pathIsHome(){return location.pathname==='/'&&supplierHomeDeals();}
+  async function publicPage(page, full=false){
+    const pending=page===1&&full?window.gostoreFirstDeals:null;
+    if(pending)window.gostoreFirstDeals=null;
+    const response=(await pending)||await fetch('/api/index.php?action=supplier-deals&page='+page+(full?'&pool=1':''),{credentials:'omit'});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error||'Хямдралын мэдээллийг ачаалж чадсангүй.');
+    return result;
+  }
+  async function load(page){
+    const version=epoch;
+    first??=publicPage(1,true).catch(error=>{first=null;throw error;});
+    const [result,account]=await Promise.all([first,currentOwner===null?accountHistory():null]);
+    if(version!==epoch)return load(page);
+    const store=historyStore(account?.owner??currentOwner??owner(),account);
+    const snapshot=await store.load();
+    if(version!==epoch)return load(page);
+    renderRecent();
+    if(result.scope!=='home_deals_pool')return page===1?result:publicPage(page);
+    if(!ordered){
+      pool=result;
+      ordered=core.orderProducts(pool.products.filter(p=>!window.productPolicyBlocked(p)),snapshot.seen);
+    }
+    return {...pool,...core.pageProducts(ordered,page),total:ordered.length};
+  }
+  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      const card=entry.target,id=card.dataset.homeProduct;
+      if(!entry.isIntersecting||entry.intersectionRatio<.5){clearTimeout(visibleTimers.get(card));visibleTimers.delete(card);continue;}
+      if(impressions.has(id)||visibleTimers.has(card))continue;
+      visibleTimers.set(card,setTimeout(()=>{
+        visibleTimers.delete(card);
+        const product=cardProducts.get(id);
+        if(!card.isConnected||document.hidden||!pathIsHome()||!product||impressions.has(id)||document.querySelector('dialog[open]'))return;
+        impressions.add(id);historyStore().mark([product]);observer.unobserve(card);
+      },800));
+    }
+  },{threshold:.5}):null;
+  function observe(grid,products){
+    if(!pathIsHome()||!['supplier-grid','new-year-deals-grid'].includes(grid.id))return;
+    products.forEach(p=>cardProducts.set(p.id,p));
+    for(const card of grid.querySelectorAll('[data-home-product]')){
+      if(observed.has(card)||impressions.has(card.dataset.homeProduct))continue;
+      observed.add(card);observer?.observe(card);
+    }
+  }
+  document.addEventListener('click',event=>{
+    const card=event.target.closest('a[href^="/v/"]')?.closest('[data-home-product]');
+    if(!card||!pathIsHome())return;
+    const product=cardProducts.get(card.dataset.homeProduct);
+    if(product){const store=historyStore();store.mark([product],true);void store.flush();renderRecent();}
+  });
+  document.addEventListener('change',async event=>{
+    const input=event.target;if(!input.matches?.('[data-home-sync]'))return;
+    const status=input.closest('.home-history-settings').querySelector('[role="status"]');
+    input.disabled=true;status.textContent='';
+    try{await historyStore().setSync(input.checked);renderRecent();}
+    catch{status.textContent='Тохиргоог хадгалж чадсангүй.';renderRecent();}
+    finally{input.disabled=false;}
+  });
+  window.addEventListener('pagehide',()=>void history?.flush());
+  window.addEventListener('gostore-customer-changed',()=>{
+    if(currentOwner===null||owner()===currentOwner)return;
+    if(currentOwner)try{localStorage.removeItem('gostore-home-history-v1:'+currentOwner);}catch{}
+    epoch++;ordered=null;impressions.clear();historyStore(owner());
+    if(pathIsHome())void loadSupplier(1);
+    else renderRecent();
+  });
+  return {load,observe,renderRecent};
+})();
+;
 /* ==== supplier.js ==== */
 'use strict';
 // Only a fresh original/current pair for the displayed price earns a discount badge.
@@ -961,7 +1213,7 @@ function renderSupplierCards(items,append=false,grid=$('#supplier-grid')){
     const offer=Object.hasOwn(p,'card_discount')?p.card_discount:p.offers?.discount&&{...p.offers.discount,expires:p.offers.expires};
     const discount=!soldOut?supplierCardDiscount(p,Number(priced?p.mnt:approx),offer):null;
     const badge=!soldOut?supplierDiscountBadge(p,Number(priced?p.mnt:approx),discount):'';
-    return `<article class="supplier-card">${badge}${!badge&&sold!==null&&sold>=1000?'<span class="supplier-hot">HOT</span>':''}
+    return `<article class="supplier-card"${(homeDeals||grid.id==='new-year-deals-grid')&&/^tb-[0-9]{5,20}$/.test(p.id)?` data-home-product="${p.id}"`:''}>${badge}${!badge&&sold!==null&&sold>=1000?'<span class="supplier-hot">HOT</span>':''}
       <a class="supplier-photo" href="${productHref}">${/^https:\/\//i.test(p.image||'')?`<img ${supplierImageAttrs(p.image,400)} alt="${esc(p.name)}" loading="${!append&&index<4?'eager':'lazy'}" width="400" height="400" referrerpolicy="no-referrer">`:'Зураггүй'}</a>
       <button class="favorite-button ${saved.has(p.id)?'saved':''}" data-supplier-favorite="${p.id}" aria-label="${esc(p.name)} — хадгалах" aria-pressed="${saved.has(p.id)}">${icon('heart')}</button>
       <button class="favorite-button compare-button" data-compare-toggle="${p.id}" data-name="${esc(p.name)}" data-image="${esc(p.image||'')}" aria-label="${esc(p.name)} — харьцуулах" title="Харьцуулах">${icon('compare')}</button>
@@ -973,8 +1225,9 @@ function renderSupplierCards(items,append=false,grid=$('#supplier-grid')){
       </div>
     </article>`;
   }).join('');
-  if(append){grid.insertAdjacentHTML('beforeend',html);return;}
+  if(append){grid.insertAdjacentHTML('beforeend',html);window.homeFeed?.observe(grid,items);return;}
   grid.innerHTML=html||(seasonalShelf&&!seasonalShelf.hidden?'':`<div class="empty-state"><h3>${supplierSaved?'Хадгалсан бараа алга':supplierHomeDeals()?'Одоогоор баталгаажсан хямдралтай бараа алга':'Тохирох бараа олдсонгүй'}</h3><p>${supplierSaved?'Таалагдсан барааныхаа зүрхэн тэмдгийг дарж хадгалаарай.':supplierBrand?'Энэ хуудсанд тухайн брэндэд тохирох бараа олдсонгүй. Дараагийн бараануудыг үзэх эсвэл шүүлтүүрээ өөрчлөөрэй.':'Өөр түлхүүр үгээр хайж үзээрэй.'}</p><button class="button blue" data-supplier-reset>Бараа үзэх</button></div>`);
+  window.homeFeed?.observe(grid,items);
 }
 // Catalog pages (script.js catalogRoute): a new list (category, sub-category, search, saved, all) is a
 // new history entry shown as its own page; sorting, price and paging only update the address.
@@ -1060,6 +1313,7 @@ async function loadSupplier(page=1,append=false){
   const range={...(supplierPriceRange.min?{price_min:supplierPriceRange.min}:{}),...(supplierPriceRange.max?{price_max:supplierPriceRange.max}:{})};
   const payload=image?{image,page,limit:SUPPLIER_BATCH_SIZE}:{q:query,...(brand?{brand}:{}),...(supplierShop?{shop:supplierShop}:{}),page,limit:SUPPLIER_BATCH_SIZE,sort,...range};
   const homeDeals=supplierHomeDeals();
+  if(!homeDeals)window.homeFeed?.renderRecent();
   const partialKey=JSON.stringify([homeDeals,payload]),resume=!append&&supplierPartialKey===partialKey&&supplierResults.length>0;
   const base=append?[...supplierResults]:[];
   supplierSaved=false;if(!append)supplierUrl(page);supplierViewState();if(location.pathname!=='/')catalogPageView();supplierBusy=true;
@@ -1105,7 +1359,7 @@ async function loadSupplier(page=1,append=false){
   };
   try{
     let r;
-    if(homeDeals){const pending=page===1?window.gostoreFirstDeals:null;window.gostoreFirstDeals=null;const response=(await pending)||await fetch('/api/index.php?action=supplier-deals&page='+page,{credentials:'omit'});r=await response.json();if(!response.ok)throw Error(r.error||'Хямдралын мэдээллийг ачаалж чадсангүй.');}
+    if(homeDeals)r=await window.homeFeed.load(page);
     else r=await supplierApi('supplier-search',payload,{preview:page===1&&!append&&!resume&&!image});
     if(request!==supplierLoadSequence)return;paint(r);
     if(!homeDeals&&r.partial){

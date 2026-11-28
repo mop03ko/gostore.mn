@@ -101,7 +101,7 @@ function renderSupplierCards(items,append=false,grid=$('#supplier-grid')){
     const offer=Object.hasOwn(p,'card_discount')?p.card_discount:p.offers?.discount&&{...p.offers.discount,expires:p.offers.expires};
     const discount=!soldOut?supplierCardDiscount(p,Number(priced?p.mnt:approx),offer):null;
     const badge=!soldOut?supplierDiscountBadge(p,Number(priced?p.mnt:approx),discount):'';
-    return `<article class="supplier-card">${badge}${!badge&&sold!==null&&sold>=1000?'<span class="supplier-hot">HOT</span>':''}
+    return `<article class="supplier-card"${(homeDeals||grid.id==='new-year-deals-grid')&&/^tb-[0-9]{5,20}$/.test(p.id)?` data-home-product="${p.id}"`:''}>${badge}${!badge&&sold!==null&&sold>=1000?'<span class="supplier-hot">HOT</span>':''}
       <a class="supplier-photo" href="${productHref}">${/^https:\/\//i.test(p.image||'')?`<img ${supplierImageAttrs(p.image,400)} alt="${esc(p.name)}" loading="${!append&&index<4?'eager':'lazy'}" width="400" height="400" referrerpolicy="no-referrer">`:'Зураггүй'}</a>
       <button class="favorite-button ${saved.has(p.id)?'saved':''}" data-supplier-favorite="${p.id}" aria-label="${esc(p.name)} — хадгалах" aria-pressed="${saved.has(p.id)}">${icon('heart')}</button>
       <button class="favorite-button compare-button" data-compare-toggle="${p.id}" data-name="${esc(p.name)}" data-image="${esc(p.image||'')}" aria-label="${esc(p.name)} — харьцуулах" title="Харьцуулах">${icon('compare')}</button>
@@ -113,8 +113,9 @@ function renderSupplierCards(items,append=false,grid=$('#supplier-grid')){
       </div>
     </article>`;
   }).join('');
-  if(append){grid.insertAdjacentHTML('beforeend',html);return;}
+  if(append){grid.insertAdjacentHTML('beforeend',html);window.homeFeed?.observe(grid,items);return;}
   grid.innerHTML=html||(seasonalShelf&&!seasonalShelf.hidden?'':`<div class="empty-state"><h3>${supplierSaved?'Хадгалсан бараа алга':supplierHomeDeals()?'Одоогоор баталгаажсан хямдралтай бараа алга':'Тохирох бараа олдсонгүй'}</h3><p>${supplierSaved?'Таалагдсан барааныхаа зүрхэн тэмдгийг дарж хадгалаарай.':supplierBrand?'Энэ хуудсанд тухайн брэндэд тохирох бараа олдсонгүй. Дараагийн бараануудыг үзэх эсвэл шүүлтүүрээ өөрчлөөрэй.':'Өөр түлхүүр үгээр хайж үзээрэй.'}</p><button class="button blue" data-supplier-reset>Бараа үзэх</button></div>`);
+  window.homeFeed?.observe(grid,items);
 }
 // Catalog pages (script.js catalogRoute): a new list (category, sub-category, search, saved, all) is a
 // new history entry shown as its own page; sorting, price and paging only update the address.
@@ -200,6 +201,7 @@ async function loadSupplier(page=1,append=false){
   const range={...(supplierPriceRange.min?{price_min:supplierPriceRange.min}:{}),...(supplierPriceRange.max?{price_max:supplierPriceRange.max}:{})};
   const payload=image?{image,page,limit:SUPPLIER_BATCH_SIZE}:{q:query,...(brand?{brand}:{}),...(supplierShop?{shop:supplierShop}:{}),page,limit:SUPPLIER_BATCH_SIZE,sort,...range};
   const homeDeals=supplierHomeDeals();
+  if(!homeDeals)window.homeFeed?.renderRecent();
   const partialKey=JSON.stringify([homeDeals,payload]),resume=!append&&supplierPartialKey===partialKey&&supplierResults.length>0;
   const base=append?[...supplierResults]:[];
   supplierSaved=false;if(!append)supplierUrl(page);supplierViewState();if(location.pathname!=='/')catalogPageView();supplierBusy=true;
@@ -245,7 +247,7 @@ async function loadSupplier(page=1,append=false){
   };
   try{
     let r;
-    if(homeDeals){const pending=page===1?window.gostoreFirstDeals:null;window.gostoreFirstDeals=null;const response=(await pending)||await fetch('/api/index.php?action=supplier-deals&page='+page,{credentials:'omit'});r=await response.json();if(!response.ok)throw Error(r.error||'Хямдралын мэдээллийг ачаалж чадсангүй.');}
+    if(homeDeals)r=await window.homeFeed.load(page);
     else r=await supplierApi('supplier-search',payload,{preview:page===1&&!append&&!resume&&!image});
     if(request!==supplierLoadSequence)return;paint(r);
     if(!homeDeals&&r.partial){

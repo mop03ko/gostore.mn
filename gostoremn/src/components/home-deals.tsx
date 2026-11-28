@@ -33,10 +33,10 @@ export function HomeCategories({ selected, onSelect, position, pageWidth }: { se
 
 function priceLabel(product: Product) { return (product.mnt ? "" : "≈ ") + money(product.mnt || product.approx_mnt || 0); }
 
-function DealPhoto({ product, large = false }: { product: Product; large?: boolean }) {
+function DealPhoto({ product, large = false, onOpen }: { product: Product; large?: boolean; onOpen?: (product: Product) => void }) {
   const c = usePalette();
   const { sale } = productSavings(product, product.mnt || product.approx_mnt);
-  return <Pressable accessibilityRole="button" accessibilityLabel={product.name} onPress={() => router.push({ pathname: "/product/[id]", params: { id: product.id } })} style={{ flex: 1, borderRadius: 12, overflow: "hidden", backgroundColor: c.surface }}>
+  return <Pressable accessibilityRole="button" accessibilityLabel={product.name} onPress={() => { onOpen?.(product); router.push({ pathname: "/product/[id]", params: { id: product.id } }); }} style={{ flex: 1, borderRadius: 12, overflow: "hidden", backgroundColor: c.surface }}>
     <Image source={product.image || undefined} contentFit="cover" style={{ width: "100%", height: "100%" }} />
     {sale && <Text style={{ position: "absolute", top: 5, left: 5, borderRadius: 6, paddingHorizontal: 4, paddingVertical: 2, backgroundColor: "#b93609", color: "#fff", fontSize: 11, fontWeight: "800" }}>{percentLabel(sale.percent)}</Text>}
     <Text numberOfLines={1} style={{ position: "absolute", bottom: 0, left: 0, maxWidth: "100%", borderTopRightRadius: 8, backgroundColor: c.surface, color: c.ink, paddingHorizontal: 6, paddingVertical: 4, fontSize: large ? 17 : 12, fontWeight: "800" }}>{priceLabel(product)}</Text>
@@ -51,18 +51,31 @@ export function homeDealGroups(deals: Product[]): Product[][] {
     : [deals.slice(0, 3), deals.slice(3, 6)]).filter(group => group.length);
 }
 
-export function HomeDealHighlights({ groups }: { groups: Product[][] }) {
+export function HomeDealHighlights({ groups, visible = false, onVisible, onOpen }: { groups: Product[][]; visible?: boolean; onVisible?: (products: Product[]) => void; onOpen?: (product: Product) => void }) {
   const compact = useCompactAndroid();
   const c = usePalette(), { width } = useWindowDimensions();
+  const laneWidth = Math.min(compact ? 260 : 330, width * (compact ? 0.70 : 0.79));
+  const [scrollX, setScrollX] = useState(0);
+  useEffect(() => {
+    if (!onVisible || !visible || !groups.length) return;
+    const timer = setTimeout(() => {
+      const shown = groups.flatMap((group, index) => {
+        const left = index * (laneWidth + 10);
+        return Math.min(left + laneWidth, scrollX + width - 12) - Math.max(left, scrollX) >= laneWidth / 2 ? group : [];
+      });
+      onVisible(shown);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [groups, laneWidth, onVisible, scrollX, visible, width]);
   if (!groups.length) return null;
   return <View testID="home-deal-highlights">
-    <HomeCarousel testID="home-deal-carousel" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-      {groups.map((group, index) => <View key={group[0].id} style={{ width: Math.min(compact ? 260 : 330, width * (compact ? 0.70 : 0.79)), borderRadius: compact ? 14 : 20, padding: compact ? 8 : 12, gap: compact ? 5 : 8, backgroundColor: index % 2 ? c.accentSurface : c.subtle }}>
+    <HomeCarousel testID="home-deal-carousel" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }} onScroll={event => setScrollX(event.nativeEvent.contentOffset.x)} scrollEventThrottle={80}>
+      {groups.map((group, index) => <View key={group[0].id} style={{ width: laneWidth, borderRadius: compact ? 14 : 20, padding: compact ? 8 : 12, gap: compact ? 5 : 8, backgroundColor: index % 2 ? c.accentSurface : c.subtle }}>
         <Text numberOfLines={1} style={{ fontSize: compact ? 16 : 18, fontWeight: "800", color: c.navy }}>{group[0].new_year_deal ? "Шинэ жилийн хямдрал" : index ? "Өнөөдрийн олз" : "Хямдралын сонголт"}</Text>
         <Text style={{ color: c.muted, fontSize: 12 }}>Үнэ буурсан бараанууд</Text>
         <View style={{ height: compact ? 132 : 190, flexDirection: "row", gap: 7 }}>
-          <View style={{ flex: 2 }}><DealPhoto product={group[0]} large /></View>
-          {group.length > 1 && <View style={{ flex: 1, gap: 7 }}>{group.slice(1).map(p => <DealPhoto key={p.id} product={p} />)}</View>}
+          <View style={{ flex: 2 }}><DealPhoto product={group[0]} large onOpen={onOpen} /></View>
+          {group.length > 1 && <View style={{ flex: 1, gap: 7 }}>{group.slice(1).map(p => <DealPhoto key={p.id} product={p} onOpen={onOpen} />)}</View>}
         </View>
       </View>)}
     </HomeCarousel>

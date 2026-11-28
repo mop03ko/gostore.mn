@@ -252,7 +252,7 @@ function tw_catalog_deals(array $params): array {
     $page=filter_var($params['page']??1,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>100]]);
     if($page===false)fail('Хуудасны дугаар буруу.');
     require_once __DIR__.'/taoworld-deals.php';
-    return tw_deals_from_index($page);
+    return tw_deals_from_index($page,$page===1&&($params['pool']??'')==='1');
 }
 // A pasted product link or item number. TaoWorld details need the account's mi_id, which only its
 // searches issue (item numbers are no longer accepted), so: a product seen in a search within 89 days

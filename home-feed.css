@@ -1,0 +1,9 @@
+.home-recent { padding-block: 12px; }
+.home-recent h2 { margin: 0 0 8px; font-size: clamp(16px,2vw,20px); }
+.home-recent ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 8px; padding: 0; margin: 0; list-style: none; }
+.home-recent li { min-width: 0; }
+.home-recent a { display: block; padding: 9px 12px; border: 1px solid var(--line,#d7deea); border-radius: 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.home-recent a:hover { text-decoration: underline; }
+.home-history-settings { display: grid; gap: 4px; margin-block-start: 10px; }
+.home-history-settings label { display: inline-flex; align-items: center; gap: 7px; width: fit-content; min-height: 36px; cursor: pointer; }
+.home-history-settings input { width: 17px; height: 17px; accent-color: #b34816; }

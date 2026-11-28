@@ -119,6 +119,7 @@ function customer_get(string $action): never {
     if($action==='customer-push-config'){customer_required();json_out(['enabled'=>customer_push_enabled(),'platforms'=>customer_push_platforms()]);}
     if($action==='customer-me')json_out(['customer'=>customer_public(current_customer()),'csrf'=>$_SESSION['csrf']]);
     $c=customer_required();
+    if($action==='customer-home-history'){require_once __DIR__.'/home-history.php';header('Cache-Control: private, no-store');json_out(['owner'=>$c['id']]+home_history_read($c['id'],time()));}
     if($action==='customer-self-cargo'){
         $q=db()->prepare('SELECT o.data FROM orders o JOIN customer_orders c ON c.order_id=o.id WHERE c.customer_id=? ORDER BY o.created DESC,o.id DESC');$q->execute([$c['id']]);$orders=[];
         foreach($q as $row){$o=json_decode($row['data'],true);if(($o['type']??'')==='forwarding'&&empty($o['shipment_parent']))$orders[]=public_order($o);if(count($orders)>=100)break;}
@@ -173,8 +174,10 @@ function customer_post(string $action,array $b): never {
     if($action==='customer-push-register')json_out(customer_push_register($c,$b));
     if($action==='customer-push-unregister')json_out(customer_push_unregister($c,$b));
     if($action==='customer-message-settings-save')json_out(customer_message_settings_save($c['id'],$b));
+    if($action==='customer-home-history'){require_once __DIR__.'/home-history.php';header('Cache-Control: private, no-store');json_out(['owner'=>$c['id']]+home_history_update($c['id'],$b));}
     if($action==='customer-delete'){
         customer_push_schema();customer_messages_schema();
+        require_once __DIR__.'/home-history.php';home_history_schema();
         limit_attempts('customer-delete:'.$c['id'],5,900);
         $record=pin_auth_record($c['id']);
         $valid=isset($b['pin'])?($record&&pin_auth_check($record['phone'],pin_auth_value($b),$record)):password_verify(customer_password($b,'password'),$c['password_hash']);
@@ -192,6 +195,8 @@ function customer_post(string $action,array $b): never {
             $db->prepare('DELETE FROM customer_phone_auth WHERE customer_id=?')->execute([$c['id']]);
             $db->prepare('DELETE FROM customer_addresses WHERE customer_id=?')->execute([$c['id']]);
             $db->prepare('DELETE FROM customer_state WHERE customer_id=?')->execute([$c['id']]);
+            $db->prepare('DELETE FROM customer_home_history WHERE customer_id=?')->execute([$c['id']]);
+            $db->prepare('DELETE FROM customer_home_history_sync WHERE customer_id=?')->execute([$c['id']]);
             $db->exec('COMMIT');
         }catch(Throwable $e){$db->exec('ROLLBACK');throw $e;}
         $_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));json_out(['ok'=>true,'csrf'=>$_SESSION['csrf']]);

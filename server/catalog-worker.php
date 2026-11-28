@@ -14,6 +14,7 @@ require_once __DIR__.'/supplier.php';
 $lock=fopen(config()['data_dir'].'/catalog-worker.lock','c');
 if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))exit(0);
 try{
+    require_once __DIR__.'/home-history.php';home_history_prune(time());
     if(!tw_catalog_enabled()||!supplier_ready()){echo json_encode(['status'=>'disabled']).PHP_EOL;exit(0);}
     require_once __DIR__.'/taoworld-deals.php';
     $statusFile=config()['data_dir'].'/catalog-worker-status.json';$last=json_decode((string)@file_get_contents($statusFile),true)?:[];
