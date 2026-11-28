@@ -142,7 +142,7 @@ function tw_pool_related(string $id, array $profile, int $page, int $limit): ?ar
 function tw_pool_dress_rows(string $id, array $facts): array {
     $groups = [];
     foreach (['colors','cuts','lengths','sizes'] as $field) foreach (array_slice(array_keys($facts[$field]),0,1) as $value) {
-        $groups[tw_pool_dress_group($field,(string)$value)] = 35;
+        $groups[tw_pool_dress_group($field,(string)$value)] = $field==='cuts'?100:35;
     }
     $groups['晚礼服'] = 180;
     $rows = [];
