@@ -13,8 +13,8 @@ export function createHistory(owner: string, io: {
   read(key: string): string | null | Promise<string | null>;
   write(key: string, data: string): void | Promise<void>;
   isCurrent(): boolean;
-  fetch(): Promise<HomeHistory>;
-  send(owner: string, events: HomeEvent[], enabled?: boolean): Promise<HomeHistory>;
+  fetch?(): Promise<HomeHistory>;
+  send?(owner: string, events: HomeEvent[], enabled?: boolean): Promise<HomeHistory>;
 }): HomeHistoryStore;
 export function mergeHistory(sources: HomeHistory[], now?: number): HomeHistory;
 export function orderProducts<T extends Item>(products: T[], seen: Record<string, number>, now?: number, random?: () => number): T[];
