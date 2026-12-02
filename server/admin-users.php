@@ -115,7 +115,7 @@ function admin_login_failed(string $email,string $detail,?array $actor=null): vo
     foreach(admin_login_keys($email) as [$key])limit_attempts($key,PHP_INT_MAX,900);
     admin_audit_write('login-failed',mb_substr(mb_strtolower($email),0,120),$detail,$actor??['id'=>'-','email'=>mb_substr($email,0,120),'role'=>'-']);
 }
-function admin_login(array $b): array {
+function admin_verify_identity(array $b): array {
     $email=str_field($b,'email',200);$password=$b['password']??'';admin_login_guard($email);
     if(!is_string($password)||$password===''||strlen($password)>1000)fail('Имэйл эсвэл нууц үг буруу байна.',401);
     $u=hash_equals(strtolower((string)config()['admin_email']),strtolower($email))?admin_owner_record():admin_staff_by_email($email);
@@ -135,6 +135,10 @@ function admin_login(array $b): array {
             admin_totp_used($fresh,$step);$db->exec('COMMIT');$u=$fresh;
         }catch(Throwable $e){if($db->inTransaction())$db->exec('ROLLBACK');throw $e;}
     }
+    return $u;
+}
+function admin_login(array $b): array {
+    $u=admin_verify_identity($b);
     session_regenerate_id(true);$_SESSION['admin']=true;$_SESSION['admin_user']=$u['id'];$_SESSION['admin_version']=admin_session_version($u);$_SESSION['csrf']=bin2hex(random_bytes(32));
     $_SESSION['admin_mfa']=!empty($u['totp_secret'])?hash('sha256',$u['totp_secret']):'';
     if(empty($u['builtin']))db()->prepare('UPDATE admin_users SET last_login=? WHERE id=?')->execute([gmdate('c'),$u['id']]);
@@ -184,12 +188,15 @@ function admin_totp_post(string $action,array $b): array {
     fail('Үйлдэл олдсонгүй.',404);
 }
 
+function admin_warehouse_grants(string $id): array {
+    return admin_meta('admin_warehouse_grants:'.$id);
+}
 function admin_users_list(): array {
     admin_users_schema();$o=admin_owner_record();
     $rows=[['id'=>'owner','email'=>$o['email'],'name'=>$o['name'],'role'=>'owner','active'=>true,'totp'=>!empty($o['totp_secret']),'builtin'=>true,'created'=>null,'last_login'=>null]];
     foreach(db()->query('SELECT * FROM admin_users ORDER BY created')->fetchAll() as $u)
-        $rows[]=['id'=>$u['id'],'email'=>$u['email'],'name'=>$u['name'],'role'=>$u['role'],'active'=>(bool)$u['active'],'totp'=>!empty($u['totp_secret']),'builtin'=>false,'created'=>$u['created'],'last_login'=>$u['last_login']];
-    return ['users'=>$rows,'roles'=>ADMIN_ROLE_LABELS];
+        $rows[]=['id'=>$u['id'],'email'=>$u['email'],'name'=>$u['name'],'role'=>$u['role'],'active'=>(bool)$u['active'],'totp'=>!empty($u['totp_secret']),'builtin'=>false,'created'=>$u['created'],'last_login'=>$u['last_login'],'warehouse_locations'=>array_keys(admin_warehouse_grants($u['id']))];
+    return ['users'=>$rows,'roles'=>ADMIN_ROLE_LABELS,'warehouses'=>function_exists('warehouse_choices')?warehouse_choices():[]];
 }
 function admin_user_save(array $b): array {
     admin_users_schema();
@@ -213,6 +220,17 @@ function admin_user_save(array $b): array {
             if(is_string($password)&&$password!==''){admin_password_rules($password,$b['password_confirm']??$password);$db->prepare('UPDATE admin_users SET password_hash=? WHERE id=?')->execute([password_hash($password,PASSWORD_BCRYPT,['cost'=>12]),$id]);admin_security_password_record(admin_staff($id));$bump=true;}
             if(($b['reset_totp']??false)===true){$db->prepare('UPDATE admin_users SET totp_secret=NULL,totp_last_step=0 WHERE id=?')->execute([$id]);$bump=true;}
             if($bump)$db->prepare('UPDATE admin_users SET auth_version=auth_version+1 WHERE id=?')->execute([$id]);
+        }
+        if(array_key_exists('warehouse_locations',$b)){
+            $locations=$b['warehouse_locations'];$available=function_exists('warehouse_definitions')?warehouse_definitions():[];
+            if(!is_array($locations)||!array_is_list($locations)||count($locations)>count($available))fail('Агуулахын эрхийн сонголт буруу.');
+            if($locations&&$role==='viewer')fail('Агуулахын эрхийг оператор эсвэл эзэмшигчид онооно.');
+            $oldGrants=admin_warehouse_grants($id);$grants=[];
+            foreach($locations as $location){
+                if(!is_string($location)||empty($available[$location]['active']))fail('Идэвхтэй агуулах сонгоно уу.');
+                $grants[$location]=$oldGrants[$location]??bin2hex(random_bytes(16));
+            }
+            admin_meta_put('admin_warehouse_grants:'.$id,$grants);
         }
         $db->exec('COMMIT');
     }catch(Throwable $e){$db->exec('ROLLBACK');throw $e;}

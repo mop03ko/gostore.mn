@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 const base=process.env.TEST_BASE;assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
-function client(){let cookie='',csrf='';return async(action,body,query='')=>{const r=await fetch(base+'/api/index.php?action='+action+query,{method:body?'POST':'GET',headers:{Cookie:cookie,...(body?{'Content-Type':'application/json','X-CSRF-Token':csrf}:{})},body:body?JSON.stringify(body):undefined});if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];const j=await r.json();if(j.csrf)csrf=j.csrf;return {status:r.status,...j};};}
+function client(){const cookies=new Map();let csrf='';return async(action,body,query='')=>{const r=await fetch(base+'/api/index.php?action='+action+query,{method:body?'POST':'GET',headers:{Cookie:[...cookies.values()].join('; '),...(body?{'Content-Type':'application/json','X-CSRF-Token':csrf}:{})},body:body?JSON.stringify(body):undefined});for(const raw of r.headers.getSetCookie()){const pair=raw.split(';')[0];cookies.set(pair.split('=')[0],pair);}const j=await r.json();if(j.csrf)csrf=j.csrf;return {status:r.status,...j};};}
 function totp(secret,step){
   const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let bits='';for(const c of secret)bits+=alphabet.indexOf(c).toString(2).padStart(5,'0');
   const bytes=[];for(let i=0;i+8<=bits.length;i+=8)bytes.push(parseInt(bits.slice(i,i+8),2));
@@ -81,4 +81,28 @@ assert.equal((await relog('login',{email:'op@gostore.mn',password:'operator-pass
 await owner('admin-user-save',{id:viewerId,email:'v@gostore.mn',name:'Viewer',role:'operator',active:true});
 assert.equal((await fresh('dashboard')).status,401,'Role changes end existing sessions');
 audit=await owner('admin-audit');assert.ok(audit.rows.some(a=>a.action==='login-failed'));
+
+// Linked warehouse access uses the same credentials and TOTP, scoped to the assigned location.
+const op={id:opId,email:'op@gostore.mn',name:'Operator',role:'operator',active:true};
+assert.equal((await owner('admin-user-save',{...op,warehouse_locations:['invalid-branch']})).status,400);
+assert.equal((await relog('admin-user-save',{...op,warehouse_locations:['ulaanbaatar']})).status,403);
+r=await owner('admin-user-save',{...op,warehouse_locations:['ulaanbaatar']});
+assert.deepEqual(r.users.find(u=>u.id===opId).warehouse_locations,['ulaanbaatar']);
+const warehouse=client();await warehouse('warehouse-session');
+const credentials={email:'op@gostore.mn',password:'operator-password-1',location:'ulaanbaatar'};
+assert.equal((await warehouse('warehouse-login',{...credentials,location:'erenhot'})).status,401);
+const warehouseSetup=await relog('admin-totp-setup',{});
+const warehouseStep=step();
+assert.equal((await relog('admin-totp-enable',{code:totp(warehouseSetup.secret,warehouseStep)})).status,200);
+r=await warehouse('warehouse-login',credentials);
+assert.equal(r.status,401);assert.equal(r.totp_required,true);
+r=await warehouse('warehouse-login',{...credentials,code:totp(warehouseSetup.secret,warehouseStep+1)});
+assert.equal(r.status,200);assert.equal(r.location,'ulaanbaatar');
+assert.equal((await warehouse('warehouse-session')).authenticated,true);
+assert.equal((await warehouse('session')).authenticated,false,'Warehouse credentials do not establish an admin session');
+assert.equal((await owner('admin-user-save',{...op,warehouse_locations:[]})).status,200);
+assert.equal((await warehouse('warehouse-session')).authenticated,false,'Revocation also ends existing warehouse sessions');
+assert.equal((await owner('admin-user-save',{...op,warehouse_locations:['ulaanbaatar']})).status,200);
+assert.equal((await warehouse('warehouse-session')).authenticated,false,'Regrant does not restore the revoked session');
+assert.ok((await owner('admin-audit')).rows.some(a=>a.action==='warehouse-login'&&a.target==='ulaanbaatar'&&a.actor===op.email));
 console.log('admin-accounts ok');

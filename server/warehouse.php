@@ -289,9 +289,10 @@ function warehouse_post(string $action,array $b): never {
     if($action==='warehouse-login'){
         $location=warehouse_location($b);
         limit_attempts('warehouse-login:'.$location.':'.($_SERVER['REMOTE_ADDR']??''),8,900);
-        $email=strtolower(str_field($b,'email',200));$password=$b['password']??'';$a=warehouse_account_by_email($location,$email);
+        $email=strtolower(str_field($b,'email',200));$password=$b['password']??'';
         if(!is_string($password)||strlen($password)>500)fail('Имэйл эсвэл нууц үг буруу байна.',401);
-        if(!warehouse_definitions()[$location]['active']||!$a['enabled']||$a['password_hash']===''||!hash_equals($a['email'],$email)||!password_verify($password,$a['password_hash']))fail('Имэйл эсвэл нууц үг буруу байна.',401);
+        if(!warehouse_definitions()[$location]['active'])fail('Имэйл эсвэл нууц үг буруу байна.',401);
+        $a=warehouse_login_account($location,$email,array_replace($b,['email'=>$email,'password'=>$password]));
         session_regenerate_id(true);$_SESSION['warehouse_version']=$a['version'];$_SESSION['warehouse_location']=$location;$_SESSION['csrf']=bin2hex(random_bytes(32));warehouse_device_issue();
         json_out(['ok'=>true,'location'=>$location,'warehouses'=>warehouse_choices(),'csrf'=>$_SESSION['csrf']]);
     }

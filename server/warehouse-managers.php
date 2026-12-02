@@ -20,10 +20,37 @@ function warehouse_managers_public(string $location): array {
     return $rows;
 }
 function warehouse_account_by_version(string $location,string $version): array {
+    if(preg_match('/^(adm-[0-9a-f]{12}):[0-9a-f]{64}$/D',$version,$parts)){
+        require_once __DIR__.'/admin-users.php';
+        $u=admin_staff($parts[1]);$linked=$u?warehouse_linked_admin($location,$u):null;
+        if($linked&&hash_equals($linked['version'],$version))return $linked;
+    }
     if($version!=='')foreach(warehouse_manager_accounts($location) as $a){
         if($a['version']!==''&&hash_equals($a['version'],$version))return $a;
     }
     return ['email'=>'','password_hash'=>'','enabled'=>false,'version'=>''];
+}
+function warehouse_linked_admin(string $location,array $u): ?array {
+    if(!(int)$u['active']||!in_array($u['role'],['operator','owner'],true))return null;
+    $grant=admin_warehouse_grants($u['id'])[$location]??null;
+    if(!$grant)return null;
+    $security=admin_security_status($u);
+    if($security['enforced']&&($security['password_change_required']||$security['mfa_setup_required']))return null;
+    $version=$u['id'].':'.hash('sha256',admin_session_version($u).'|'.$grant);
+    return ['email'=>$u['email'],'name'=>$u['name'],'password_hash'=>'','enabled'=>true,'version'=>$version,'admin_id'=>$u['id']];
+}
+function warehouse_login_account(string $location,string $email,array $b): array {
+    $u=function_exists('admin_staff_by_email')?admin_staff_by_email($email):null;
+    if($u&&(int)$u['active']&&in_array($u['role'],['operator','owner'],true)&&isset(admin_warehouse_grants($u['id'])[$location])){
+        $u=admin_verify_identity($b);
+        $linked=warehouse_linked_admin($location,$u);
+        if(!$linked)fail('Админ хэсэгт нэвтэрч нууц үг, хоёр алхмын баталгаажуулалтаа тохируулна уу.',428);
+        admin_audit_write('warehouse-login',$location,'',$u);
+        return $linked;
+    }
+    $a=warehouse_account_by_email($location,$email);
+    if(!$a['enabled']||$a['password_hash']===''||!hash_equals($a['email'],$email)||!password_verify($b['password'],$a['password_hash']))fail('Имэйл эсвэл нууц үг буруу байна.',401);
+    return $a;
 }
 function warehouse_current_account(string $location): array {
     if(($_SESSION['warehouse_location']??'erenhot')!==$location)return warehouse_account_by_version($location,'');
