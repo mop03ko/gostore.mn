@@ -83,9 +83,42 @@ function search_iphone_models(string $text): array {
     return $models;
 }
 
+const SEARCH_LAND_CRUISER_MODEL = '~(?<![a-z0-9])(?:(?:toyota|тоёота|丰田)\s*)?(?:land[ -]+cruiser(?:\s*lc)?|lc|ланд(?:\s+(?:круйзер|крузер))?|兰德酷路泽(?:\s*lc)?)[\s-]*(100|200|300)(?![a-z0-9])~iu';
+
+function search_car_cover_keyword(string $query): string {
+    // A bare cover can be for furniture or bedding. Only infer a full car
+    // cover from the vehicle words or an explicitly recognised vehicle model.
+    $vehicle='(?:автомашины|машины|машинд|авто)\s+';
+    if(preg_match(SEARCH_LAND_CRUISER_MODEL,$query))$vehicle='(?:'.$vehicle.')?';
+    $keyword=preg_replace_callback('~(?<![\p{L}\p{N}])'.$vehicle.'(өвлийн\s+)?(?:хучлага|хуцлага|бүтээлэг)(?![\p{L}\p{N}])~u',
+        static fn(array $match): string=>empty($match[1])?'车衣':'冬季 防雪 车衣',$query)??$query;
+    $keyword=search_catalog_replace($keyword,[
+        'winter car covers'=>'冬季 防雪 车衣','winter car cover'=>'冬季 防雪 车衣',
+        'car covers'=>'车衣','car cover'=>'车衣','vehicle cover'=>'车衣',
+    ]);
+    if(search_car_cover_type($keyword)!=='车衣')return $keyword;
+    return preg_replace_callback(SEARCH_LAND_CRUISER_MODEL,static fn(array $match): string=>'兰德酷路泽 LC'.$match[1],$keyword)??$keyword;
+}
+
+function search_car_cover_type(string $text): string {
+    if(preg_match('~隐形车衣|漆面保护膜|paint protection film|\bppf\b~iu',$text))return '隐形车衣';
+    return preg_match('~车衣|车罩|\b(?:car|vehicle|automobile|suv) (?:body )?covers?\b~iu',$text)?'车衣':'';
+}
+
+function search_catalog_models(string $type, string $text): array {
+    if($type==='手机壳'||$type==='手机保护膜')return search_iphone_models($text);
+    if($type!=='车衣')return [];
+    preg_match_all(SEARCH_LAND_CRUISER_MODEL,$text,$matches);
+    return array_fill_keys($matches[1],true);
+}
+
+function search_car_cover_winter(string $text): bool {
+    return (bool)preg_match('~冬季|防雪|防霜|\b(?:winter|snow(?:proof)?|frost(?:proof)?)\b~iu',$text);
+}
+
 function search_catalog_type(string $text): string {
     if(str_contains($text,'手机保护壳'))return '手机壳';
-    return tw_recommend_type($text);
+    return search_car_cover_type($text)?:tw_recommend_type($text);
 }
 
 function search_catalog_audience(string $text): string {
@@ -109,6 +142,7 @@ function search_catalog_plan(string $query): array {
         'агаар шарагч'=>'空气炸锅', 'хадгалах хайрцаг'=>'收纳盒',
         'пуховик'=>'羽绒服', 'даашинз'=>'连衣裙',
     ]);
+    $keyword=search_car_cover_keyword($keyword);
     $iphone=preg_replace('~(?<![\p{L}\p{N}])айфон(?=[\s-]*\d)~u','iphone',$keyword)??$keyword;
     if(preg_match('~(?<![a-z0-9])iphone[\s-]*\d{1,2}(?!\d)~i',$iphone)){
         $phone=search_catalog_replace($iphone,[
@@ -143,7 +177,8 @@ function search_catalog_plan(string $query): array {
     return [
         'keyword'=>$keyword,
         'type'=>$type,
-        'models'=>$type==='手机壳'||$type==='手机保护膜'?search_iphone_models($keyword):[],
+        'models'=>search_catalog_models($type,$keyword),
+        'winter_cover'=>$type==='车衣'&&search_car_cover_winter($keyword),
         'audience'=>search_catalog_audience($keyword),
         'dress'=>$dress?tw_dress_facts(['title'=>$keyword]):null,
     ];
@@ -172,9 +207,10 @@ function search_catalog_rank(array $rows, array $plan): array {
             $score=-90;
         }
         if($score>0&&$plan['models']){
-            $models=search_iphone_models($title);
+            $models=search_catalog_models($plan['type'],$title);
             if($models)$score+=array_intersect_key($plan['models'],$models)?40:-45;
         }
+        if($sameType&&$plan['winter_cover']&&search_car_cover_winter($title))$score+=20;
         if($score>0&&$plan['audience']!==''){
             $audience=search_catalog_audience($title);
             if($audience!=='')$score+=$audience===$plan['audience']?25:-45;

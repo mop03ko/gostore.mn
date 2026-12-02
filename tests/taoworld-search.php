@@ -71,6 +71,38 @@ check($rankTitles(['Black evening dress rental','Red A-line evening dress','Blac
 check($rankTitles(["Women's snow boots","Men's Martin boots with winter snow boot lining",'Warm snow boots',"Men's winter snow boots"],$plan('эрэгтэй өвлийн гутал'))[0]
     ==="Men's Martin boots with winter snow boot lining",'Men’s snow boots rank above neutral or explicitly different audiences');
 
+$coverPlan=$plan('lc300 машины өвлийн хуцлага');
+check($coverPlan['keyword']==='兰德酷路泽 LC300 冬季 防雪 车衣'&&$coverPlan['winter_cover']&&isset($coverPlan['models'][300]),
+    'A Mongolian typo keeps the vehicle model, winter use and full cover product type');
+foreach(['LC300 машины өвлийн хучлага','LC-300 өвлийн хуцлага','Ланд 300 өвлийн бүтээлэг','Toyota Land Cruiser 300 winter car cover'] as $q){
+    check($plan($q)===$coverPlan,'Vehicle model and cover aliases share the same plan: '.$q);
+}
+check($plan('буйдангийн хучлага')['keyword']==='буйдангийн хучлага'&&$plan('lc300')['keyword']==='lc300',
+    'A cover for furniture or a bare model query is left intact');
+check($plan('lc200 машины өвлийн хучлага')['keyword']==='兰德酷路泽 LC200 冬季 防雪 车衣','Preserve other Land Cruiser series');
+check($rankTitles([
+    'Land Cruiser LC300 front bumper',
+    'Toyota Land Cruiser 200 winter car cover',
+    'SUV winter car cover',
+    'Toyota LC300 paint protection film',
+    'Toyota Land Cruiser LC300 all-season car cover',
+    'Toyota LC300 winter car cover',
+],$coverPlan)=== [
+    'Toyota LC300 winter car cover',
+    'Toyota Land Cruiser LC300 all-season car cover',
+    'SUV winter car cover',
+    'Toyota Land Cruiser 200 winter car cover',
+    'Land Cruiser LC300 front bumper',
+    'Toyota LC300 paint protection film',
+], 'Full winter covers for the requested model rank above other parts and wrong models');
+$before=count($calls);
+foreach(['lc300 машины өвлийн хуцлага','Toyota Land Cruiser 300 winter car cover'] as $q){
+    supplier_search(['q'=>$q,'page'=>1,'limit'=>12],true);
+}
+$search=array_slice($calls,$before);
+check(count($search)===1&&$search[0][0]==='/traffic/item/search'&&$search[0][1]['keyword']===$coverPlan['keyword'],
+    'Vehicle cover aliases reuse one upstream search page without detail calls');
+
 // Seed three raw provider pages with the best matches at the end of each.
 $searchParams=['keyword'=>$phonePlan['keyword'],'language'=>'en'];
 $orderedIds=[];
