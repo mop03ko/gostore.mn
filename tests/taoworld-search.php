@@ -44,4 +44,62 @@ $search=array_values(array_filter(array_slice($calls,$before),fn($c)=>$c[0]==='/
 check(count($search)===1&&$search[0][1]['keyword']==='手机钢化膜'&&$search[0][1]['language']==='en','Subcategory and Mongolian label share a precise keyword and keep English product titles');
 check($intent('spinning reels')['q']==='纺车轮'&&$intent('PVC хоолойн булан')['q']==='PVC水管90度弯头','Fishing and plumbing subcategories use specific upstream phrases');
 check($intent('cheap spinning reels')['q']==='cheap spinning reels','Exact category aliases leave ordinary queries intact');
-echo "PASS search: Taobao/Tmall links, share texts and item numbers open products, brand aliases, normalised cache keys, Mongolian passthrough, unknown items.\n";
+
+$plan=fn(string $q): array=>search_catalog_plan(tw_catalog_keyword($intent($q)['q']));
+$phonePlan=$plan('айфон 15 про макс гэр');
+check($phonePlan['keyword']==='iphone 15 pro max 手机壳'&&isset($phonePlan['models']['15promax']),'Translate the accessory and keep the full model');
+foreach(['iPhone15ProMax case','айфон15 про максын кейс','  IPHONE 15 PRO MAX CASE  '] as $q){
+    check($plan($q)===$phonePlan,'Equivalent phone queries share the same plan: '.$q);
+}
+check($plan('гэр')['keyword']==='гэр'&&$plan('ноосон малгай')['keyword']==='ноосон малгай','Unknown terms and context-sensitive words stay intact');
+check($plan('хар загасны сүүлтэй гоёлын даашинз')['keyword']==='黑色 鱼尾 晚礼服','Translate the dress family, cut and color');
+check($plan('black fishtail evening dress xl')['keyword']==='黑色 鱼尾 晚礼服 xl','Preserve the requested size in the provider query');
+check($plan('эрэгтэй өвлийн гутал')['keyword']==='男士 冬季 雪地靴','Translate the winter boot family and audience');
+check($plan('nike эрэгтэй өвлийн гутал')['keyword']==='nike 男士 冬季 雪地靴','Keep shopping qualifiers such as brand names');
+
+$rankTitles=static function(array $titles,array $plan): array {
+    $rows=array_map(static fn(string $title): array=>['title'=>$title],$titles);
+    return array_column(search_catalog_rank($rows,$plan),'title');
+};
+check($rankTitles(['iPhone 15 Pro Max smartphone','iPhone 15 Pro case','iPhone 16 Pro Max case','Phone case with soft silicone','iPhone 15 Pro Max case'],$phonePlan)
+    ===['iPhone 15 Pro Max case','Phone case with soft silicone','iPhone 15 Pro case','iPhone 16 Pro Max case','iPhone 15 Pro Max smartphone'],
+    'Phone cases beat devices, and an exact model beats an unknown or explicitly different model');
+check($rankTitles(['Black evening dress rental','Red A-line evening dress','Black mermaid evening dress','Red mermaid evening dress','Electric sewing machine'],
+    $plan('хар загасны сүүлтэй гоёлын даашинз'))
+    ===['Black mermaid evening dress','Red mermaid evening dress','Red A-line evening dress','Electric sewing machine','Black evening dress rental'],
+    'Dress color and silhouette improve rank while rental titles stay below products');
+check($rankTitles(["Women's snow boots","Men's Martin boots with winter snow boot lining",'Warm snow boots',"Men's winter snow boots"],$plan('эрэгтэй өвлийн гутал'))[0]
+    ==="Men's Martin boots with winter snow boot lining",'Men’s snow boots rank above neutral or explicitly different audiences');
+
+// Seed three raw provider pages with the best matches at the end of each.
+$searchParams=['keyword'=>$phonePlan['keyword'],'language'=>'en'];
+$orderedIds=[];
+for($n=1;$n<=3;$n++){
+    $rows=[];$ids=[];
+    for($i=0;$i<20;$i++){
+        $id=(string)(740000000000+$n*100+$i);
+        $ids[]='tb-'.$id;
+        $title=$i===19?'iPhone 15 Pro Max phone case':'iPhone 16 Pro Max phone case';
+        $rows[]=['item_id'=>$id,'mi_id'=>'rank-'.$id,'title'=>$title,'multi_language_info'=>['title'=>$title],
+            'main_image_url'=>'https://img.alicdn.com/example.jpg','price'=>'14.47'];
+    }
+    foreach($n===1?['','PRICE_ASC']:[''] as $sort){
+        $params=$searchParams+($sort===''?[]:['sort'=>$sort])+['page_no'=>(string)$n,'page_size'=>'20'];
+        $file=tw_catalog_dir().'/'.supplier_cache_key('/traffic/item/search',$params).'.json';
+        supplier_snapshot_write($file,['time'=>time(),'data'=>['data'=>$rows]]);
+    }
+    array_unshift($ids,array_pop($ids));
+    $orderedIds=array_merge($orderedIds,$ids);
+}
+$before=count($calls);
+$request=['q'=>'айфон 15 про макс гэр','page'=>1,'limit'=>50];
+$ids=fn(array $result): array=>array_column($result['products'],'id');
+$preview=supplier_search($request+['preview'=>1],true);
+check($preview['partial']&&$ids($preview)===array_slice($orderedIds,0,20),'Preview ranks its complete provider page');
+check($ids(supplier_search($request,true))===array_slice($orderedIds,0,50),'Full results keep the preview order');
+$mobile=['q'=>'iPhone15ProMax case','page'=>1,'limit'=>12];
+check($ids(supplier_search($mobile,true))===array_slice($orderedIds,0,12),'Phone alias and app results reuse the same ordering');
+check($ids(supplier_search(array_replace($mobile,['page'=>2]),true))===array_slice($orderedIds,12,12),'Ranking does not repeat or skip products across app pages');
+check($ids(supplier_search($mobile+['sort'=>'price'],true))[0]==='tb-740000000100','Explicit price sort preserves provider order');
+check(count($calls)===$before,'Relevance uses the shared cached pages without a provider detail or search call');
+echo "PASS search: product links, query aliases, relevance, stable pagination, explicit price sort and shared provider cache.\n";

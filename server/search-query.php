@@ -68,6 +68,124 @@ function search_normalise(string $q): string {
     foreach(search_brand_aliases() as $alias=>$brand)$q=(string)preg_replace('/(?<![\p{L}\p{N}])'.preg_quote($alias,'/').'(?![\p{L}\p{N}])/u',$brand,$q);
     return mb_substr($q,0,100);
 }
+
+function search_catalog_replace(string $query, array $aliases): string {
+    $pattern=implode('|',array_map(static fn(string $word): string=>preg_quote($word,'~'),array_keys($aliases)));
+    return preg_replace_callback('~(?<![\p{L}\p{N}])(?:'.$pattern.')(?![\p{L}\p{N}])~u',
+        static fn(array $match): string=>$aliases[$match[0]],$query)??$query;
+}
+
+function search_iphone_models(string $text): array {
+    preg_match_all('~(?<![a-z0-9])(?:iphone|苹果|apple)[\s-]*(\d{1,2})(?:[\s-]*(pro[\s-]*max|pro|plus|mini))?(?![a-z0-9])~iu',
+        $text,$matches,PREG_SET_ORDER);
+    $models=[];
+    foreach($matches as $match)$models[$match[1].preg_replace('/[\s-]+/','',strtolower($match[2]??''))]=true;
+    return $models;
+}
+
+function search_catalog_type(string $text): string {
+    if(str_contains($text,'手机保护壳'))return '手机壳';
+    return tw_recommend_type($text);
+}
+
+function search_catalog_audience(string $text): string {
+    if(preg_match('~\bunisex\b|男女(?:同款|通用)~iu',$text))return '';
+    $men=preg_match('~\b(?:men|mens)\b|男士|男款|男式|男靴|男鞋~iu',$text);
+    $women=preg_match('~\b(?:women|womens|ladies)\b|女士|女款|女式|女靴|女鞋~iu',$text);
+    return $men===$women?'':($men?'men':'women');
+}
+
+// Canonical keywords keep equivalent queries on one cache key. Keep any other
+// words in the query, including brand names, sizes and unfamiliar qualifiers.
+function search_catalog_plan(string $query): array {
+    $keyword=search_catalog_replace($query,[
+        'гоёлын даашинзууд'=>'晚礼服', 'гоёлын даашинз'=>'晚礼服', 'үдшийн даашинз'=>'晚礼服','үдэшлэгийн даашинз'=>'晚礼服',
+        'evening dresses'=>'晚礼服', 'evening dress'=>'晚礼服',
+        'өвлийн гутал'=>'冬季 雪地靴', 'winter boots'=>'冬季 雪地靴',
+        'утасны хамгаалалтын шил'=>'手机钢化膜', 'утасны гэр'=>'手机壳',
+        'утасны кейс'=>'手机壳', 'утасны кэйс'=>'手机壳',
+        'загасны уурга'=>'鱼竿', 'загас барих уурга'=>'鱼竿', 'загасны дамар'=>'渔轮',
+        'утасгүй чихэвч'=>'无线 耳机', 'тоглоомын чихэвч'=>'游戏耳机',
+        'агаар шарагч'=>'空气炸锅', 'хадгалах хайрцаг'=>'收纳盒',
+        'пуховик'=>'羽绒服', 'даашинз'=>'连衣裙',
+    ]);
+    $iphone=preg_replace('~(?<![\p{L}\p{N}])айфон(?=[\s-]*\d)~u','iphone',$keyword)??$keyword;
+    if(preg_match('~(?<![a-z0-9])iphone[\s-]*\d{1,2}(?!\d)~i',$iphone)){
+        $phone=search_catalog_replace($iphone,[
+            'про максын'=>'pro max','про макс'=>'pro max','про'=>'pro','плас'=>'plus','мини'=>'mini',
+            'хамгаалалтын шил'=>'手机钢化膜','хамгаалалтын гэр'=>'手机壳','гэр'=>'手机壳',
+            'кейс'=>'手机壳','кэйс'=>'手机壳','cases'=>'手机壳','case'=>'手机壳',
+        ]);
+        $keyword=preg_replace_callback('~(?<![a-z0-9])iphone[\s-]*(\d{1,2})(?:[\s-]*(pro[\s-]*max|pro|plus|mini))?(?![a-z0-9])~i',
+            static fn(array $match): string=>'iphone '.$match[1].(isset($match[2])?' '.preg_replace('/^pro[\s-]*max$/i','pro max',$match[2]):''),
+            $phone)??$phone;
+    }
+    $type=search_catalog_type($keyword);
+    $dress=in_array($type,['晚礼服','连衣裙'],true);
+    if($dress){
+        $keyword=search_catalog_replace($keyword,[
+            'загасны сүүлтэй'=>'鱼尾','загасны сүүлэн'=>'鱼尾','fish-tail'=>'鱼尾','fishtail'=>'鱼尾','mermaid'=>'鱼尾',
+            'а хэлбэрийн'=>'A字','a-line'=>'A字','бариу'=>'修身','bodycon'=>'修身',
+            'шал шүргэсэн'=>'及地','макси'=>'长款','maxi'=>'长款','миди'=>'中长款','midi'=>'中长款','мини'=>'短款','mini'=>'短款',
+            'урт'=>'长款','богино'=>'短款',
+            'хар'=>'黑色','black'=>'黑色','цагаан'=>'白色','white'=>'白色',
+            'улаан'=>'红色','red'=>'红色','ягаан'=>'粉色','pink'=>'粉色',
+            'цэнхэр'=>'蓝色','blue'=>'蓝色','ногоон'=>'绿色','green'=>'绿色',
+            'мөнгөлөг'=>'银色','silver'=>'银色','алтлаг'=>'金色','gold'=>'金色',
+        ]);
+    }
+    if(in_array($type,['雪地靴','靴子','运动鞋','羽绒服','外套'],true)){
+        $keyword=search_catalog_replace($keyword,[
+            'эрэгтэй'=>'男士','men’s'=>'男士',"men's"=>'男士','mens'=>'男士','men'=>'男士',
+            'эмэгтэй'=>'女士','women’s'=>'女士',"women's"=>'女士','womens'=>'女士','women'=>'女士',
+        ]);
+    }
+    return [
+        'keyword'=>$keyword,
+        'type'=>$type,
+        'models'=>$type==='手机壳'||$type==='手机保护膜'?search_iphone_models($keyword):[],
+        'audience'=>search_catalog_audience($keyword),
+        'dress'=>$dress?tw_dress_facts(['title'=>$keyword]):null,
+    ];
+}
+
+function search_catalog_rank(array $rows, array $plan): array {
+    if($plan['type']==='')return $rows;
+    $scores=[];
+    foreach($rows as $index=>$row){
+        if(!is_array($row)){
+            $scores[$index]=-100;
+            continue;
+        }
+        $title=tw_recommend_text($row['title']??null).' '.tw_recommend_text($row['multi_language_info']['title']??null);
+        $type=search_catalog_type($title)?:search_catalog_type(tw_recommend_leaf($row));
+        $sameType=$type===$plan['type']||($plan['type']==='耳机'&&str_ends_with($type,'耳机'));
+        if($plan['type']==='雪地靴'&&!$sameType){
+            $sameType=(bool)preg_match('~雪地靴|\b(?:snow|winter) boots?\b~iu',$title);
+        }
+        $score=$sameType?100:0;
+        if($plan['dress']&&in_array($type,['晚礼服','连衣裙'],true)&&tw_dress_is_product($title)){
+            $facts=tw_dress_facts($row);
+            $score+=25+tw_dress_similarity($plan['dress'],$facts);
+            if($plan['dress']['cuts']&&$facts['cuts'])$score+=array_intersect_key($plan['dress']['cuts'],$facts['cuts'])?45:-45;
+        }elseif($plan['dress']&&!tw_dress_is_product($title)){
+            $score=-90;
+        }
+        if($score>0&&$plan['models']){
+            $models=search_iphone_models($title);
+            if($models)$score+=array_intersect_key($plan['models'],$models)?40:-45;
+        }
+        if($score>0&&$plan['audience']!==''){
+            $audience=search_catalog_audience($title);
+            if($audience!=='')$score+=$audience===$plan['audience']?25:-45;
+        }
+        $scores[$index]=$score;
+    }
+    // Stable sort preserves the supplier's order when the match is equally strong.
+    arsort($scores,SORT_NUMERIC);
+    return array_map(static fn($index)=>$rows[$index],array_keys($scores));
+}
+
 // m.tb.cn / e.tb.cn share links redirect to the item; the item number is read from the redirect or page
 // (4-second limit, results cached for 30 days). Never called when supplier network access is disabled.
 function search_resolve_short_link(string $url): ?string {

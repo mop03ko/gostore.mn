@@ -7,6 +7,7 @@ require_once __DIR__.'/taoworld-home.php';
 require_once __DIR__.'/taoworld-recommend.php';
 require_once __DIR__.'/taoworld-dress-recommend.php';
 require_once __DIR__.'/taoworld-pool.php';
+require_once __DIR__.'/search-query.php';
 if(!function_exists('taoworld_http'))require_once __DIR__.'/taoworld-http.php';
 const TW_CATALOG_SEARCH_TTL = 1800;
 const TW_CATALOG_SEARCH_MAX_AGE = 3600;
@@ -379,7 +380,7 @@ function tw_catalog_search(array $b,bool $display=false): array {
     $limit=supplier_page_size($b);$page=int_field($b,'page',1,100);$q=str_field($b,'q',100,false)?:'home storage';
     // Pasted links, item numbers and share texts open the product; other text is normalised.
     if($q!=='__all__'&&str_field($b,'brand',30,false)===''){
-        require_once __DIR__.'/search-query.php';$intent=search_query_intent($q);
+        $intent=search_query_intent($q);
         if($intent['type']==='product')return tw_catalog_search_product($intent['id'],$page,$intent['title'],$b,$display);
         if($intent['type']==='empty')return tw_catalog_response(['products'=>[],'page'=>$page,'total'=>0,'pages'=>$page,'more'=>false],time(),0);
         $q=$intent['q'];
@@ -407,13 +408,19 @@ function tw_catalog_search(array $b,bool $display=false): array {
         if(($pooled=tw_pool_search(tw_pool_group_for_query($q),$page,$limit))!==null)return $pooled;
     }
     if($q==='__all__')return tw_catalog_home($page,$limit,$sorts[$sort],$filters,$display);
-    $params=['keyword'=>tw_catalog_keyword($q),'language'=>'en'];if($sorts[$sort]!=='')$params['sort']=$sorts[$sort];if($filters)$params['filters']=json_encode($filters,JSON_THROW_ON_ERROR);
+    $plan=search_catalog_plan(tw_catalog_keyword($q));
+    $params=['keyword'=>$plan['keyword'],'language'=>'en'];if($sorts[$sort]!=='')$params['sort']=$sorts[$sort];if($filters)$params['filters']=json_encode($filters,JSON_THROW_ON_ERROR);
     // Native pages contain at most 20 items. Keep the storefront's 12/50-item contract.
     $start=($page-1)*$limit;$first=(int)floor($start/20)+1;$last=(int)floor(($start+$limit-1)/20)+1;$rows=[];$time=time();
     if($partial)$last=$first;
     $c=tw_catalog_cached('/traffic/item/search',$params+['page_no'=>(string)$first,'page_size'=>'20'],false,null,$display);$time=min($time,$c['time']);$rows=$c['data']['data']??null;if(!is_array($rows))fail('TaoWorld хайлтын хариу дутуу.',502);
     $partial=$partial&&count($rows)===20;
     if(count($rows)===20&&$first<$last)foreach(tw_catalog_search_pages($params,$first+1,$last,$display) as $c){$time=min($time,$c['time']);$part=$c['data']['data']??null;if(!is_array($part))fail('TaoWorld хайлтын хариу дутуу.',502);$rows=array_merge($rows,$part);if(count($part)<20)break;}
+    // Rank complete provider pages before slicing so a preview and any display page
+    // size share the same order without loading additional pages or item details.
+    if($sort==='default'&&$plan['type']!==''){
+        $rows=array_merge(...array_map(static fn(array $block): array=>search_catalog_rank($block,$plan),array_chunk($rows,20)));
+    }
     $rows=array_slice($rows,$start%20,$limit);$more=count($rows)===$limit&&$page<100;
     $stale=$time<=time()-TW_CATALOG_SEARCH_TTL;
     $data=['products'=>tw_catalog_cards($rows,$time),'page'=>$page,'total'=>null,'pages'=>$page+($more?1:0),'more'=>$more,'partial'=>$partial,'stale'=>$stale,'revalidate'=>$stale];
