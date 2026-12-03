@@ -93,6 +93,8 @@ export type Invoice = {
 export type OrderAction = "initial" | "freight" | "pickup";
 export type Order = {
   customer_action?: OrderAction | null;
+  customer_can_cancel?: boolean;
+  payment_review?: string;
   parcel_progress?: { arrived: number; total: number; parcels: { number: string; arrived: boolean; names: string[] }[] };
   shipment_parent?: string;
   remaining_status?: string;

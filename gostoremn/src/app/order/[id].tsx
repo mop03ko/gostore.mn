@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Linking } from "react-native";
+import { Alert, AppState, Linking, Platform } from "react-native";
 import { PaymentSheet } from "@/components/payment-sheet";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { api } from "@/lib/api";
@@ -41,9 +41,28 @@ function OrderScreen() {
       try {
         const r = await api<{ order: Order }>(action, { id });
         setOrder(r.order);
-        setError("");
+        if (action === "order-cancel") {
+          setPayment(null);
+          setError(r.order.status === "cancelled" ? "" : r.order.paid
+            ? "Төлбөр баталгаажсан тул захиалга цуцлагдах боломжгүй."
+            : r.order.payment_review === "partial_payment"
+              ? "Хэсэгчилсэн төлбөр орсон байна. Тусламжийн хэсгээр холбогдоно уу."
+              : "Захиалгын төлөв өөрчлөгдсөн байна. Дахин шалгана уу.");
+        } else {
+          setError("");
+        }
       } catch (e) {
         setError((e as Error).message);
+        if (action === "order-cancel") {
+          setPayment(null);
+          try {
+            const r = await api<{ order: Order }>("order-get", { id });
+            setOrder(r.order);
+            if (r.order.status === "cancelled") setError("");
+          } catch {
+            // Keep the cancellation error when the refreshed status is unavailable.
+          }
+        }
       } finally {
         locked.current = false;
         setBusy(false);
@@ -115,6 +134,18 @@ function OrderScreen() {
     setPayment(kind);
     if (!(kind === "freight" ? order?.cargo?.freight_invoice : order?.invoice)) void load(kind === "freight" ? "freight-invoice" : "invoice");
   }
+  function confirmCancellation() {
+    const title = "Захиалгаа цуцлах уу?";
+    const message = order?.id + " захиалгыг төлбөр орсон эсэхийг шалгасны дараа цуцална.";
+    if (Platform.OS === "web") {
+      if (globalThis.confirm(title + "\n" + message)) void load("order-cancel");
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: "Үгүй", style: "cancel" },
+      { text: "Захиалга цуцлах", style: "destructive", onPress: () => void load("order-cancel") },
+    ]);
+  }
   return (
     <Page>
       {order && payment && (payment === "initial" ? initialDue : freightDue) && (
@@ -123,7 +154,8 @@ function OrderScreen() {
           amount={payment === "initial" ? order.amount : bill!.due} busy={busy} error={error}
           remaining={payment === "initial" && timedPayment ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : ""}
           onClose={() => setPayment(null)} onOpen={open} onCheck={() => void load("payment-check")}
-          onInvoice={() => startPayment(payment)} />
+          onInvoice={() => startPayment(payment)}
+          onCancelOrder={payment === "initial" && order.customer_can_cancel ? confirmCancellation : undefined} />
       )}
       <ErrorBox message={error} retry={() => void load()} />
       {busy && <Busy />}
@@ -181,6 +213,8 @@ function OrderScreen() {
             ? "Төлөх хугацаа дууссан. Төлбөрийн төлөвийг шалгаж байна."
             : `Төлөх хугацаа: ${Math.floor(Math.max(0, Math.ceil((deadline-now)/1000))/60)}:${String(Math.max(0, Math.ceil((deadline-now)/1000))%60).padStart(2,"0")} · Хугацаандаа төлөөгүй захиалга автоматаар цуцлагдана.`}</Copy>}
           {order.cancel_reason === "payment_timeout" && <Copy>Төлбөрийн хугацаа дууссан тул захиалга цуцлагдсан. Сагсаа дахин шалгаж захиална уу.</Copy>}
+          {order.cancel_reason === "customer_cancelled" && <Copy>Та захиалгаа цуцалсан.</Copy>}
+          {order.payment_review === "late_payment" && <Copy>Цуцалсны дараа төлбөр бүртгэгдсэн байна. Тусламжийн хэсгээр холбогдоно уу.</Copy>}
           {order.items?.map((i) => (
             <Card key={i.id + i.sku}>
               <Copy>
@@ -192,7 +226,8 @@ function OrderScreen() {
             </Card>
           ))}
           {initialDue && <Button title={orderActionTitle.initial} disabled={busy || (!qpay && !order.invoice)} onPress={() => startPayment("initial")} />}
-          {order.paid && (
+          {order.customer_can_cancel && <Button title="Захиалга цуцлах" secondary disabled={busy} onPress={confirmCancellation} />}
+          {order.paid && order.status !== "cancelled" && (
             <Copy>
               Таны төлбөр баталгаажсан. Нийлүүлэгчийн худалдан авалт,
               тээвэрлэлтийн явц захиалгын төлөвөөр шинэчлэгдэнэ.

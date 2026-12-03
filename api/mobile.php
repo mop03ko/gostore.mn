@@ -12,7 +12,7 @@ $post=['customer-push-register','customer-message-settings-save','customer-push-
 $get[]='customer-self-cargo';
 $get[]='customer-home-history';
 $post[]='customer-home-history';
-$post=array_merge($post,['customer-self-cargo-create','customer-self-cargo-tracking']);
+$post=array_merge($post,['customer-self-cargo-create','customer-self-cargo-tracking','order-cancel']);
 $allowed=match($_SERVER['REQUEST_METHOD']??''){'GET'=>$get,'POST'=>$post,default=>[]};
 if(!in_array($_GET['action']??'catalog',$allowed,true)){http_response_code(404);header('Content-Type: application/json');echo '{"error":"Mobile action unavailable"}';exit;}
 define('GOSTORE_MOBILE_API',true);

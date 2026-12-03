@@ -221,23 +221,32 @@ const ORDER_STATUSES=['new','reviewing','quoted','confirmed','shipping','erenhot
 function order_display_status(array $o): string {
     return $o['admin_status']??$o['status'];
 }
+function customer_order_can_cancel(array $o): bool {
+    $pending=['new','reviewing','quoted'];
+    return in_array($o['status'],$pending,true)&&in_array(order_display_status($o),$pending,true)
+        &&empty($o['paid'])&&($o['type']??'')!=='forwarding'
+        &&empty($o['shipment_parent'])&&empty($o['shipment_split'])&&empty($o['purchase'])
+        &&empty($o['freight'])&&empty($o['payment_review'])
+        &&(!isset($o['invoice'])||(($o['invoice']['state']??'')==='ready'&&is_string($o['invoice']['id']??null)&&$o['invoice']['id']!==''&&!empty($o['callback_token'])));
+}
 function customer_order_action(array $o,array $cargo): ?string {
     if(!empty($o['demo'])||in_array($o['status'],['cancelled','completed'],true)||
         in_array($o['admin_status']??'',['cancelled','completed'],true))return null;
     if($o['status']==='quoted'&&empty($o['paid'])&&($o['type']??'')!=='forwarding'&&
-        empty($o['shipment_parent'])&&(empty($o['payment_due'])||strtotime($o['payment_due'])>time()))return 'initial';
+        empty($o['shipment_parent'])&&empty($o['payment_cancel_pending'])&&(empty($o['payment_due'])||strtotime($o['payment_due'])>time()))return 'initial';
     if(!empty($cargo['billing']['finalized'])&&($cargo['billing']['due']??0)>0)return 'freight';
     return $o['status']==='ready_pickup'&&!empty($cargo['pickup_code'])?'pickup':null;
 }
 function public_order(array $o): array {
     $displayStatus=$o['admin_status']??null;
+    $o['customer_can_cancel']=customer_order_can_cancel($o);
     // Keep the initial payment action available on older clients while the actual quote awaits payment.
     $awaitingInitialPayment=$o['status']==='quoted'&&!($o['paid']??false);
     if(function_exists('shipment_summary')){
         $o['shipment_parts']=shipment_summary($o,true);
     }
     // Old app versions must not receive a payable QR after the deadline either.
-    if(!$o['paid']&&isset($o['invoice'])&&($o['status']==='cancelled'||(!empty($o['payment_due'])&&strtotime($o['payment_due'])<=time()))){
+    if(isset($o['invoice'])&&($o['status']==='cancelled'||!empty($o['payment_cancel_pending'])||(!$o['paid']&&!empty($o['payment_due'])&&strtotime($o['payment_due'])<=time()))){
         $o['invoice']=['state'=>'expired'];
     }
     unset($o['quote']['domestic'],$o['quote']['verified_until']);
@@ -258,7 +267,7 @@ function public_order(array $o): array {
         $o['status']=$displayStatus;
         if(in_array($displayStatus,['completed','cancelled'],true))unset($o['cargo']['pickup_code']);
     }
-    unset($o['admin_status'],$o['warehouse_assignment_history'],$o['warehouse_locations']);
+    unset($o['admin_status'],$o['warehouse_assignment_history'],$o['warehouse_locations'],$o['payment_cancel_pending']);
     unset($o['purchase'],$o['internal_note'],$o['callback_token'],$o['customer'],$o['phone'],$o['batch_id'],$o['logistics'],$o['pickup_code'],$o['freight'],$o['freight_receipts'],$o['settlement'],$o['shipment_split'],$o['shipping_items']);
     if(isset($o['history']))$o['history']=array_map(fn($h)=>array_intersect_key($h,array_flip(['status','at'])),$o['history']);
     if(isset($o['fulfillment']))$o['fulfillment']=array_intersect_key($o['fulfillment'],array_flip(['method']));

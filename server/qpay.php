@@ -52,6 +52,7 @@ function qpay_invoice(string $id): array {
     try {
         $o=order_row($id)['order'];
         product_policy_order_assert($o);
+        if(!empty($o['payment_cancel_pending']))fail('Нэхэмжлэл цуцалж байна. Захиалгын төлөвийг шинэчилнэ үү.',409);
         if (($o['invoice']['state']??'')==='ready') {
             if(!$o['paid']&&($o['status']!=='quoted'||(!empty($o['payment_due'])&&strtotime($o['payment_due'])<=time())))fail('Төлбөрийн хугацаа дууссан. Захиалгын төлөвийг шинэчилнэ үү.',409);
             $db->exec('COMMIT'); return $o;
@@ -89,13 +90,31 @@ function qpay_callback(string $id,string $key): array {
     if (($o['invoice']['state']??'')!=='ready') fail('Нэхэмжлэл бэлтгэгдэж байна.',503);
     limit_attempts('callback:'.$id,30,300);
     $result=qpay_http('/v2/payment/check',['object_type'=>'INVOICE','object_id'=>$o['invoice']['id'],'offset'=>['page_number'=>1,'page_limit'=>100]],'Bearer '.qpay_token());
-    if (paid_amount($result)>=$o['amount']) {
+    $rows=$result['rows']??null;
+    if(!is_array($rows)&&!($rows===null&&in_array($result['count']??null,[0,'0'],true)))fail('QPay төлбөр шалгах хариу дутуу байна.',502);
+    $amount=paid_amount($result);
+    if ($amount>=$o['amount']) {
         $db=db(); $db->exec('BEGIN IMMEDIATE');
-        try { $fresh=order_row($id)['order']; if(!$fresh['paid']){$fresh['paid']=true;$fresh['paid_at']=gmdate('c');if($fresh['status']==='quoted'||($fresh['status']==='cancelled'&&($fresh['cancel_reason']??'')==='payment_timeout')){$fresh['status']='confirmed';unset($fresh['cancel_reason']);$fresh['history'][]=['status'=>'confirmed','at'=>gmdate('c')];}save_order($fresh);} $db->exec('COMMIT'); }
+        try {
+            $fresh=order_row($id)['order'];
+            if(!$fresh['paid']){
+                $fresh['paid']=true;$fresh['paid_at']=gmdate('c');
+                unset($fresh['payment_cancel_pending'],$fresh['payment_review']);
+                if($fresh['status']==='quoted'||($fresh['status']==='cancelled'&&($fresh['cancel_reason']??'')==='payment_timeout')){
+                    $fresh['status']='confirmed';unset($fresh['cancel_reason']);
+                    $fresh['history'][]=['status'=>'confirmed','at'=>gmdate('c')];
+                }
+                if(($fresh['cancel_reason']??'')==='customer_cancelled')$fresh['payment_review']='late_payment';
+                save_order($fresh);
+            }
+            $db->exec('COMMIT');
+        }
         catch(Throwable $e){$db->exec('ROLLBACK');throw $e;}
         // Buying from Taobao never delays or fails the payment confirmation itself.
-        if(function_exists('tw_after_payment'))tw_after_payment($id);
-        if(function_exists('taobao_purchase_after_payment'))taobao_purchase_after_payment($id);
+        if(($fresh['cancel_reason']??'')!=='customer_cancelled'){
+            if(function_exists('tw_after_payment'))tw_after_payment($id);
+            if(function_exists('taobao_purchase_after_payment'))taobao_purchase_after_payment($id);
+        }
     }
-    return ['ok'=>true,'paid_amount'=>paid_amount($result)];
+    return ['ok'=>true,'paid_amount'=>$amount];
 }

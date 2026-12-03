@@ -7,11 +7,11 @@ file_put_contents($fixture.'/server/config.local.php','<?php return '.var_export
     'data_dir'=>$fixture.'/data','site_url'=>'https://example.test',
     'qpay'=>['enabled'=>true,'environment'=>'sandbox','client_id'=>'test','client_secret'=>'fake','invoice_code'=>'TEST'],
 ],true).';');
-$calls=[];$paymentRows=[];$invoiceFails=false;$checkFails=false;$cancelFails=false;$payDuringCancel=false;
+$calls=[];$paymentRows=[];$invoiceFails=false;$checkFails=false;$cancelFails=false;$payDuringCancel=false;$invalidCheck=false;$purchases=[];
 putenv('GOSTORE_DATA_DIR='.$fixture.'/data');
 putenv('GOSTORE_DISABLE_QPAY=0'); // Only the fake transport below is available in this process.
 function qpay_http(string $path,array $payload,string $auth,string $method='POST'): array {
-    global $calls,$paymentRows,$invoiceFails,$checkFails,$cancelFails,$payDuringCancel;
+    global $calls,$paymentRows,$invoiceFails,$checkFails,$cancelFails,$payDuringCancel,$invalidCheck;
     $calls[]=$path;
     if($path==='/v2/auth/token')return ['access_token'=>'fake-token','expires_in'=>time()+3600];
     if($path==='/v2/invoice'){
@@ -23,6 +23,7 @@ function qpay_http(string $path,array $payload,string $auth,string $method='POST
     if($path==='/v2/payment/check'){
         if($checkFails)throw new ApiError('Check unavailable',502);
         if($payload['object_type']!=='INVOICE'||$payload['object_id']!=='fake-invoice')throw new RuntimeException('Wrong invoice checked.');
+        if($invalidCheck)return [];
         return ['rows'=>$paymentRows];
     }
     if($path==='/v2/invoice/fake-invoice'){
@@ -36,6 +37,7 @@ function qpay_http(string $path,array $payload,string $auth,string $method='POST
 require $fixture.'/server/bootstrap.php';
 require $fixture.'/server/qpay.php';
 require $fixture.'/server/checkout.php';
+function tw_after_payment(string $id):void {$GLOBALS['purchases'][]=$id;}
 function verify_flow(bool $ok,string $message):void {if(!$ok)throw new RuntimeException($message);}
 function rejected_flow(callable $action,int $status):void {try{$action();}catch(ApiError $e){verify_flow($e->getCode()===$status,'Wrong error status');return;}throw new RuntimeException('Expected rejection');}
 function seed_flow(string $id,bool $demo=false):void {
@@ -82,5 +84,48 @@ verify_flow(count(array_filter($calls,fn($p)=>$p==='/v2/invoice/fake-invoice'))=
 $paymentRows=[];checkout_expire_due(true);verify_flow(order_row('offline')['order']['status']==='cancelled','Background sweep must retry without a browser');
 verify_flow(order_row('partial')['order']['status']==='quoted','A recorded partial payment must survive a later empty provider response');
 
+seed_flow('customer-no-invoice');
+$before=count($calls);
+verify_flow(public_order(order_row('customer-no-invoice')['order'])['customer_can_cancel'],'Unpaid quote must expose the action');
+$o=checkout_cancel_by_customer('customer-no-invoice');
+verify_flow($o['status']==='cancelled'&&$o['cancel_reason']==='customer_cancelled'&&count($calls)===$before,'Cancel an unpaid order without contacting QPay when there is no invoice');
+verify_flow(checkout_cancel_by_customer('customer-no-invoice')===$o,'Repeat cancellation must return the saved order');
+rejected_flow(fn()=>qpay_invoice('customer-no-invoice'),409);
+rejected_flow(fn()=>checkout_cancel_by_customer('paid'),409);
+verify_flow(checkout_cancel_by_customer('demo')['status']==='cancelled','A demo order can be cancelled without billing');
+rejected_flow(fn()=>checkout_cancel_by_customer('timeout'),409);
+verify_flow(count($calls)===$before,'Ineligible orders must not contact QPay');
+
+seed_flow('customer-issued');$issued=qpay_invoice('customer-issued');
+$before=count($calls);
+$o=checkout_cancel_by_customer('customer-issued');
+verify_flow($o['status']==='cancelled'&&array_slice($calls,$before)===['/v2/payment/check','/v2/invoice/fake-invoice','/v2/payment/check'],'Check, close, and recheck the exact issued invoice');
+verify_flow(!public_order($o)['customer_can_cancel']&&public_order($o)['invoice']===['state'=>'expired'],'Hide both QR and cancellation after success');
+$paymentRows=[['payment_id'=>'late','payment_status'=>'PAID','payment_currency'=>'MNT','payment_amount'=>'100.00']];
+qpay_callback('customer-issued',$issued['callback_token']);$o=order_row('customer-issued')['order'];
+verify_flow($o['paid']&&$o['status']==='cancelled'&&$o['payment_review']==='late_payment'&&!in_array('customer-issued',$purchases,true),'Record late funds for review without buying a cancelled order');
+$paymentRows=[];
+
+seed_flow('customer-retry');qpay_invoice('customer-retry');
+$invalidCheck=true;$before=count($calls);
+rejected_flow(fn()=>checkout_cancel_by_customer('customer-retry'),502);
+verify_flow(array_slice($calls,$before)===['/v2/payment/check'],'An incomplete payment response must never trigger cancellation');
+$invalidCheck=false;$cancelFails=true;
+rejected_flow(fn()=>checkout_cancel_by_customer('customer-retry'),502);
+$o=public_order(order_row('customer-retry')['order']);
+verify_flow($o['status']==='quoted'&&$o['customer_can_cancel']&&$o['customer_action']===null&&$o['invoice']===['state'=>'expired'],'Hide payable QR while a remote cancellation is uncertain, leaving a retry available');
+rejected_flow(fn()=>qpay_invoice('customer-retry'),409);
+$cancelFails=false;
+verify_flow(checkout_cancel_by_customer('customer-retry')['status']==='cancelled','Retry completes an uncertain cancellation');
+
+seed_flow('customer-race');qpay_invoice('customer-race');$payDuringCancel=true;
+$o=checkout_cancel_by_customer('customer-race');$payDuringCancel=false;$paymentRows=[];
+verify_flow($o['paid']&&$o['status']==='confirmed'&&empty($o['payment_cancel_pending']),'A payment during cancellation wins and clears the pending marker');
+seed_flow('customer-partial');qpay_invoice('customer-partial');
+$paymentRows=[['payment_id'=>'part','payment_status'=>'PAID','payment_currency'=>'MNT','payment_amount'=>'10.00']];
+$before=count($calls);$o=checkout_cancel_by_customer('customer-partial');
+verify_flow($o['status']==='quoted'&&$o['payment_review']==='partial_payment'&&array_slice($calls,$before)===['/v2/payment/check'],'Partial payment must prevent customer cancellation');
+
 echo "PASS: 15-minute invoice deadline, reopen, exact boundary, redacted QR, expiry retries, partial payment protection, cancellation race, background sweep.\n";
+echo "PASS: customer cancellation, QPay void and recheck, protected paid orders, retry, and late-payment review.\n";
 echo "PASS: stored quote, demo blocking, token cache, single invoice, callback authorization, unpaid/partial/full payment, duplicate callback, timeout recovery guard.\n";

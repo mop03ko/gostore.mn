@@ -107,7 +107,7 @@ function checkout_expire_order(string $id): void {
     $db=db();$db->exec('BEGIN IMMEDIATE');
     try{
         $o=order_row($id)['order'];
-        if(checkout_expired($o)){$o['status']='cancelled';$o['cancel_reason']='payment_timeout';$o['history'][]=['status'=>'cancelled','at'=>gmdate('c')];save_order($o);}
+        if(checkout_expired($o)){$o['status']='cancelled';$o['cancel_reason']='payment_timeout';unset($o['payment_cancel_pending']);$o['history'][]=['status'=>'cancelled','at'=>gmdate('c')];save_order($o);}
         $db->exec('COMMIT');
     }catch(Throwable $e){$db->exec('ROLLBACK');throw $e;}
 }
@@ -118,6 +118,57 @@ function checkout_expire_due_deferrable(): void {
 }
 function checkout_expired_or_cancelled(string $id): bool {
     $o=order_row($id)['order'];return ($o['cancel_reason']??'')==='payment_timeout'&&!$o['paid'];
+}
+// No database write lock is held while calling QPay. Recheck the payment and
+// invoice identity under that lock before reserving or applying a cancellation.
+function checkout_write_customer_cancellation(string $id,?string $invoiceId,bool $pending): array {
+    $db=db();$db->exec('BEGIN IMMEDIATE');
+    try{
+        $o=order_row($id)['order'];
+        if(customer_order_can_cancel($o)&&($o['invoice']['id']??null)===$invoiceId){
+            if($pending)$o['payment_cancel_pending']=true;
+            else{
+                $o['status']='cancelled';$o['cancel_reason']='customer_cancelled';
+                unset($o['admin_status'],$o['payment_cancel_pending']);
+                $o['history'][]=['status'=>'cancelled','at'=>gmdate('c')];
+            }
+            save_order($o);
+        }
+        $db->exec('COMMIT');return $o;
+    }catch(Throwable $e){$db->exec('ROLLBACK');throw $e;}
+}
+function checkout_customer_cancellation_check(array $order): array {
+    $id=$order['id'];$result=qpay_callback($id,$order['callback_token']);
+    $db=db();$db->exec('BEGIN IMMEDIATE');
+    try{
+        $fresh=order_row($id)['order'];
+        if(!$fresh['paid']&&($result['paid_amount']??0)>0&&($fresh['invoice']['id']??null)===$order['invoice']['id']){
+            $fresh['payment_review']='partial_payment';save_order($fresh);
+        }
+        $db->exec('COMMIT');return $fresh;
+    }catch(Throwable $e){$db->exec('ROLLBACK');throw $e;}
+}
+function checkout_cancel_by_customer(string $id): array {
+    $lock=fopen(config()['data_dir'].'/cancel-order-'.hash('sha256',$id).'.lock','c');
+    if(!$lock)fail('Захиалга цуцлах боломж түр хязгаарлагдсан байна.',503);
+    try{
+        if(!flock($lock,LOCK_EX|LOCK_NB))fail('Захиалгыг цуцалж байна. Төлөвийг шинэчилнэ үү.',409);
+        $o=order_row($id)['order'];
+        if($o['status']==='cancelled')return $o;
+        if(!customer_order_can_cancel($o))fail('Энэ захиалгыг цуцлах боломжгүй. Захиалгын төлөвийг шалгана уу.',409);
+        $invoiceId=$o['invoice']['id']??null;
+        if($invoiceId!==null){
+            $o=checkout_customer_cancellation_check($o);
+            if(!customer_order_can_cancel($o)||($o['invoice']['id']??null)!==$invoiceId)return $o;
+            $o=checkout_write_customer_cancellation($id,$invoiceId,true);
+            if(!customer_order_can_cancel($o)||($o['invoice']['id']??null)!==$invoiceId)return $o;
+            qpay_http('/v2/invoice/'.rawurlencode($invoiceId),[],'Bearer '.qpay_token(),'DELETE');
+            // Settle a payment that arrived while the invoice was being closed.
+            $o=checkout_customer_cancellation_check($o);
+            if(!customer_order_can_cancel($o))return $o;
+        }
+        return checkout_write_customer_cancellation($id,$invoiceId,false);
+    }finally{flock($lock,LOCK_UN);fclose($lock);}
 }
 function checkout_expiry_last_run(): int {
     $s=db()->prepare('SELECT value FROM meta WHERE key=?');$s->execute(['checkout_expiry_run']);$last=(int)$s->fetchColumn();

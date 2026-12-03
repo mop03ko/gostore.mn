@@ -35,9 +35,10 @@ type Props = {
   invoice?: Invoice; orderId: string; amount: number; freight: boolean;
   busy: boolean; error: string; remaining: string; onClose: () => void;
   onOpen: (link: string) => void; onCheck: () => void; onInvoice: () => void;
+  onCancelOrder?: () => void;
 };
 
-export function PaymentSheet({ invoice, orderId, amount, freight, busy, error, remaining, onClose, onOpen, onCheck, onInvoice }: Props) {
+export function PaymentSheet({ invoice, orderId, amount, freight, busy, error, remaining, onClose, onOpen, onCheck, onInvoice, onCancelOrder }: Props) {
   const colors = usePalette();
   const compact = useCompactAndroid();
   const banks = (invoice?.urls || []).filter(bank => bankLink(bank.link));
@@ -73,6 +74,11 @@ export function PaymentSheet({ invoice, orderId, amount, freight, busy, error, r
             {invoice && !ready && <Copy>Нэхэмжлэл боловсруулж байна.</Copy>}
             <Button disabled={busy} title={invoice ? "Төлбөр шалгах" : "QPay нэхэмжлэл авах"} onPress={invoice ? onCheck : onInvoice} />
           </ScrollView>
+          {onCancelOrder && (
+            <View style={[styles.cancelFooter, compact && { paddingHorizontal: 10 }]}>
+              <Button title="Захиалга цуцлах" secondary disabled={busy} onPress={onCancelOrder} />
+            </View>
+          )}
         </SafeAreaView>
       </SafeAreaProvider>
     </Modal>
@@ -85,6 +91,7 @@ const styles = StyleSheet.create({
   back: { position: "absolute", left: 8, width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   heading: { fontSize: 19, fontWeight: "600" },
   content: { padding: 16, paddingBottom: 32, gap: 14, width: "100%", maxWidth: 620, alignSelf: "center" },
+  cancelFooter: { width: "100%", maxWidth: 620, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 8 },
   total: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 8 },
   amount: { fontWeight: "700", fontVariant: ["tabular-nums"] },
   grid: { flexDirection: "row", flexWrap: "wrap", borderRadius: 24, paddingHorizontal: 4 },

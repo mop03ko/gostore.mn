@@ -31,6 +31,12 @@ assert.ok((await a('customer-orders')).orders.some(o=>o.id===id));assert.equal((
 assert.equal((await second('order-get',{id})).status,200);
 assert.equal((await b('order-get',{id,token})).status,403);assert.equal((await guest('order-get',{id,token})).status,403);
 assert.equal((await b('invoice',{id,token})).status,403);
+assert.equal((await guest('order-cancel',{id,token})).status,401);
+assert.equal((await b('order-cancel',{id,token})).status,403);
+const cancelled=await second('order-cancel',{id});
+assert.equal(cancelled.status,200);assert.equal(cancelled.order.cancel_reason,'customer_cancelled');
+assert.equal(cancelled.order.status,'cancelled');assert.equal(cancelled.order.customer_can_cancel,false);
+assert.equal((await second('order-cancel',{id})).order.status,'cancelled');
 assert.equal((await a('customer-password',{current_password:'wrong password',password:newPassword,password_confirm:newPassword})).status,400);
 assert.equal((await a('customer-password',{current_password:password,password:newPassword,password_confirm:newPassword})).status,200);
 assert.equal((await second('customer-me')).customer,null);assert.equal((await second('customer-orders')).status,401);

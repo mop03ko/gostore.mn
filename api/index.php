@@ -164,6 +164,12 @@ try {
     if(str_starts_with($action,'ot-operator-'))ot_operator_post($action,$b);
     if(str_starts_with($action,'taobao-buyer-')||str_starts_with($action,'taobao-purchase-'))taobao_admin_post($action,$b);
     if($action==='checkout-quote')json_out(checkout_preview($b));
+    if($action==='order-cancel'){
+        $customer=customer_required();$id=str_field($b,'id',50);
+        if(order_owner($id)!==$customer['id'])fail('Энэ захиалгыг цуцлах эрхгүй.',403);
+        limit_attempts('order-cancel:'.$customer['id'],20,300);
+        json_out(['order'=>public_order(checkout_cancel_by_customer($id))]);
+    }
     if(in_array($action,['order-photo','freight-invoice','payment-check'],true)){
         $r=order_row(str_field($b,'id',50));customer_order_access($r,$b);
         if($action==='payment-check'){checkout_expire_order($r['id']);$r=order_row($r['id']);}
