@@ -86,7 +86,7 @@ export function PaymentSheet({ invoice, orderId, amount, freight, busy, error, r
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  screen: { flex: 1, paddingTop: 20 },
   header: { minHeight: 56, alignItems: "center", justifyContent: "center" },
   back: { position: "absolute", left: 8, width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   heading: { fontSize: 19, fontWeight: "600" },
