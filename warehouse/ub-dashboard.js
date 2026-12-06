@@ -6,22 +6,22 @@ function ubOrderWorkflow(order){
   const active=stages[order.status]??0;
   const delivery=(order.fulfillment?.method||order.requested_method)==='delivery'||['ready_delivery','out_for_delivery'].includes(order.status);
   const steps=[
-    ['Хүлээн авах','Багцын код'],
+    ['Хүлээн авах','GS захиалга / GB багц'],
     ['Ангилах','Зураг, тавиур'],
     [delivery?'Хүргэлтэд гаргах':'Агуулахаас олгох',delivery?'Хүргэгчид өгөх':'Авах код'],
     ['Дуусгах','Хүлээлгэн өгсөн']
   ];
   const messages=[
-    order.batch_id&&!order.read_only?'Багцыг нээж, энэ захиалгын кодыг тулгана.':'Агуулахад ирэхэд багц болон захиалгын кодыг тулгана.',
+    order.can_receive_by_gs?'Бараа ирсэн бол GS кодоор энэ захиалгыг хүлээн авч болно.':order.batch_id&&!order.read_only?'Багцыг нээж, энэ захиалгын кодыг тулгана.':'Агуулахад ирэхэд багц эсвэл захиалгын кодыг тулгана.',
     'Зургийг бүртгэж, тавиур болон хүлээлгэн өгөх хэлбэрийг сонгоно.',
     delivery?'Төлбөр баталгаажсан захиалгыг хүргэгчид шилжүүлнэ.':'Хэрэглэгчийн авах кодыг шалгаж, барааг хүлээлгэн өгнө.',
     'Хэрэглэгч бараагаа авсны дараа хүлээлгэн өгснийг батална.',
     'Захиалгыг хэрэглэгчид хүлээлгэн өгсөн.'
   ];
-  const actions=['Хүлээн авах бүртгэл','Ангилах маягт руу',delivery?'Хүргэлтийн бүртгэл рүү':'Олгох бүртгэл рүү','Баталгаажуулах маягт руу'];
+  const actions=[order.can_receive_by_gs?'GS кодоор хүлээн авах':'Хүлээн авах бүртгэл','Ангилах маягт руу',delivery?'Хүргэлтийн бүртгэл рүү':'Олгох бүртгэл рүү','Баталгаажуулах маягт руу'];
   const due=Number(order.billing?.due||order.flags?.unpaid||0);
-  const controls=!order.read_only&&active<4&&(active>0||order.next_status);
-  const action=!order.read_only&&active===0&&order.batch_id
+  const controls=order.can_receive_by_gs||(!order.read_only&&active<4&&(active>0||order.next_status));
+  const action=!order.can_receive_by_gs&&!order.read_only&&active===0&&order.batch_id
     ?`<button type="button" class="ub-workflow-action" data-batch="${esc(order.batch_id)}">Багц нээх <span aria-hidden="true">→</span></button>`
     :controls?`<a class="ub-workflow-action" href="#ub-workflow-action" data-ub-workflow-jump>${actions[active]} <span aria-hidden="true">↓</span></a>`:'';
   return `<section class="ub-workflow" aria-labelledby="ub-workflow-title">

@@ -87,6 +87,7 @@ function inboundHtml(o){return inboundDetailHtml(o);}
 
 function showOrder(o){
   let controls='';if(o.next_status&&cityRole()!=='erenhot')controls=`<form data-operation="receive-order" data-id="${esc(o.id)}" data-expected="${o.status}" data-next="${o.next_status}" class="warehouse-confirm"><p>${t('receiveOrderHint')}</p><p>${lt('Энэ агуулахын зургийг дээрх хэсэгт оруулаад батална уу.','请先在上方上传本仓库收货照片，再确认收货。')}</p>${checked()}${errorBox()}<button class="primary">${t('receiveOrder')}</button></form>`;
+  if(o.can_receive_by_gs)controls=`<form data-operation="gs-receive" data-id="${esc(o.id)}" data-expected="${esc(o.status)}" data-version="${Number(o.logistics?.version)||0}" class="warehouse-confirm"><p>${t('gsReceiveHint')}</p>${checked()}${errorBox()}<button class="primary">${t('gsReceive')}</button></form>`;
   // Erenhot: one-step receipt (photo, weight, size, freight) right under the items and parcels, in reach on a phone.
   // A received order with approved freight waits for "扫码出库"; re-measuring stays available but folded away.
   let receiveForm=warehouseCanReceive(o)?warehouseReceiveHtml(o):'';
@@ -119,6 +120,7 @@ async function submitOperation(f){
   const op=f.dataset.operation,b=Object.fromEntries(new FormData(f));let result;
   if(op==='batch-create')result=await api('warehouse-batch-create',{token:f.dataset.token,order_ids:codes(b.codes),note:b.note,destination:b.destination});
   else if(op.startsWith('batch-'))result=await api('warehouse-'+op,{id:f.dataset.id,expected_version:Number(f.dataset.version),...(['batch-dispatch','batch-ship'].includes(op)?{checked:new FormData(f).has('checked')}:{}),...(op==='batch-receive'?{partial:new FormData(f).has('partial')}:{}),...(op==='batch-add'?{order_ids:codes(b.codes)}:{}),...(op==='batch-remove'?{order_id:f.dataset.orderId}:{})});
+  else if(op==='gs-receive')result=await api('warehouse-gs-receive',{id:f.dataset.id,expected_status:f.dataset.expected,expected_version:Number(f.dataset.version),checked:b.checked==='on'});
   else if(op==='receive-order')result=await api('warehouse-order-update',{id:f.dataset.id,status:f.dataset.next,expected_status:f.dataset.expected});
   else result=await api('warehouse-fulfillment-update',{...b,id:f.dataset.id,operation:op,expected_status:f.dataset.expected,checked:new FormData(f).has('checked')});
   toast(t('saved'));if(result.batch)showBatch(result.batch);else if(result.order){if(currentBatch&&currentBatch.id===result.order.batch_id)currentBatch=(await api('warehouse-batch&'+new URLSearchParams({id:currentBatch.id}))).batch;showOrder(result.order);}await refresh();

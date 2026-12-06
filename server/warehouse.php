@@ -136,6 +136,7 @@ function warehouse_month_param(): string {$m=str_field($_GET,'month',7,false);if
 function warehouse_order_public(array $o,string $location='erenhot',bool $details=true): array {
     $result=array_intersect_key($o,array_flip(['id','type','title','customer','cargo_id','status','created','warehouse','batch_id']));
     $result['read_only']=!warehouse_order_operable($o,$location);
+    if($details)$result['can_receive_by_gs']=warehouse_ub_can_receive_gs($o,$location);
     $items=shipment_items($o);
     $result['shipment_parent']=$o['shipment_parent']??null;
     $result['shipment_unit']=$o['shipment_unit']??(($o['shipment_split']['mode']??'')==='parcels'?'parcel':'item');
@@ -313,6 +314,7 @@ function warehouse_post(string $action,array $b): never {
         json_out(['order'=>warehouse_order_public($split['order'],$location),'part'=>warehouse_order_public($split['part'],$location)]);
     }
     if($action==='warehouse-outbound-pack')json_out(['batch'=>warehouse_batch_public(warehouse_outbound_pack($b,$location),$location,true)]);
+    if($action==='warehouse-gs-receive')json_out(['order'=>warehouse_order_public(warehouse_ub_receive_gs($b,$location),$location)]);
     if($action==='warehouse-sort')json_out(['order'=>warehouse_order_public(warehouse_ub_sort($b,$location),$location)]);
     if($action==='warehouse-handover')json_out(['orders'=>array_map(fn($o)=>warehouse_order_public($o,$location),warehouse_handover($b,$location))]);
     if($action==='warehouse-delivery-dispatch')json_out(['orders'=>array_map(fn($o)=>warehouse_order_public($o,$location),warehouse_delivery_dispatch($b,$location))]);

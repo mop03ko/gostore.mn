@@ -45,3 +45,6 @@ Object.assign(warehouseText.mn,{tabSigned:'Эрээнд ирсэн',tabShipped:'
 // Month filter (2026-11-10): lists by the month the code was created.
 Object.assign(warehouseText.zh,{monthFilter:'创建月份',allMonths:'全部月份'});
 Object.assign(warehouseText.mn,{monthFilter:'Үүсгэсэн сар',allMonths:'Бүх сар'});
+
+Object.assign(warehouseText.mn,{scanLabel:'GS захиалгын код эсвэл GB багцын код',gsReceive:'GS кодоор хүлээн авах',gsReceiveHint:'Бараа энэ агуулахад бодитоор ирсэн бол код, хувилбар, тоо ширхэгийг тулгаад энэ захиалгыг хүлээн авна.'});
+warehouseText.mn.events['receive-order']='Нэг захиалгыг GS кодоор хүлээн авсан';

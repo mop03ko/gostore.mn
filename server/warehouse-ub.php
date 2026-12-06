@@ -66,6 +66,49 @@ function warehouse_ub_flags(array $o,?int $now=null): array {
     return $flags;
 }
 
+function warehouse_ub_can_receive_gs(array $o,string $location): bool {
+    if(warehouse_role($location)!=='ulaanbaatar'||warehouse_order_location($o,'ulaanbaatar')!==$location)return false;
+    if(!in_array('Улаанбаатар',$o['route']??[],true))return false;
+    if(!empty($o['batch_id']))return $o['status']==='erenhot_dispatched';
+    return in_array($o['status'],['erenhot','erenhot_ready','erenhot_dispatched','zamyn_uud'],true)
+        && !warehouse_parcels($o)['missing'];
+}
+
+function warehouse_ub_receive_gs(array $b,string $location): array {
+    warehouse_ub_role($location);
+    $id=strtoupper(str_field($b,'id',50));
+    if(!preg_match('/^GS-[A-Z0-9-]{1,45}$/D',$id))fail('GS захиалгын кодоо шалгана уу.');
+    if(($b['checked']??false)!==true)fail('Бараа, хувилбар, тоо ширхэгийг тулгаж шалгана уу.');
+    $expected=str_field($b,'expected_status',30);
+    $version=int_field($b,'expected_version',0,PHP_INT_MAX);
+    $db=db();$db->exec('BEGIN IMMEDIATE');
+    try{
+        warehouse_required();
+        $o=order_row($id)['order'];
+        if(!warehouse_order_visible($o,$location))fail('Захиалга олдсонгүй.',404);
+        if($o['status']!==$expected||logistics_state($o)['version']!==$version)fail('Мэдээлэл өөрчлөгдсөн байна. Шинэчилнэ үү.',409);
+        if(!warehouse_ub_can_receive_gs($o,$location))fail('Энэ захиалгыг GS кодоор хүлээн авах боломжгүй.',409);
+        if(!empty($o['batch_id'])){
+            $batch=warehouse_batch_row($o['batch_id']);
+            if(!warehouse_batch_visible($batch,$location))fail('Багц олдсонгүй.',404);
+            $members=array_column(warehouse_batch_members($batch['id']),'id');
+            if($batch['status']!=='dispatched'||!in_array($id,$members,true))fail('Багц өөрчлөгдсөн байна. Шинэчилж дахин оролдоно уу.',409);
+            $batch['checks'][$location]=array_values(array_unique([...($batch['checks'][$location]??[]),$id]));
+            $batch['gs_received'][]=$id;
+            if(!array_diff($members,$batch['gs_received'])){
+                $batch['status']='received';$batch['received_at']=gmdate('c');
+            }
+            warehouse_batch_save($batch,$batch['status']==='received'?'receive':'receive-order');
+        }
+        $o['logistics']=logistics_state($o);
+        $o['logistics']['version']++;
+        $o['logistics']['audit'][]=warehouse_event('gs-receive');
+        warehouse_change_order($o,'ulaanbaatar_unsorted');
+        $db->exec('COMMIT');
+    }catch(Throwable $e){$db->exec('ROLLBACK');throw $e;}
+    return $o;
+}
+
 // One step: receipt photo (uploaded first), shelf, method/contact and the final bill; the order becomes ready.
 function warehouse_ub_sort(array $b,string $location,?array $actor=null): array {
     warehouse_ub_role($location);

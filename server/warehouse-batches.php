@@ -103,6 +103,8 @@ function warehouse_batch_transition(array &$batch,array $members,string $action,
         $missing=$actor===null?array_values(array_diff(array_column($members,'id'),$batch['checks'][$location]??[])):[];
         if($missing&&($b['partial']??false)!==true)fail('Багцын захиалга бүрийг скан хийж тулгана уу.',409);
         foreach($members as $o){
+            // Keep orders already received individually, including any that have since been sorted.
+            if(in_array($o['id'],$batch['gs_received']??[],true)&&in_array($o['status'],[...WAREHOUSE_UB_ACTIVE,'completed'],true))continue;
             if($o['status']!=='erenhot_dispatched')fail('Багцын захиалгын төлөв зөрсөн байна.',409);
             if(in_array($o['id'],$missing,true)){$l=logistics_state($o);$l['issues'][]=['id'=>bin2hex(random_bytes(8)),'kind'=>'missing','note'=>$batch['id'].' багцыг хүлээн авахад уншигдаагүй.','state'=>'open','location'=>$location,'at'=>gmdate('c'),'auto'=>'batch'];$l['version']++;$o['logistics']=$l;}
             warehouse_change_order($o,'ulaanbaatar_unsorted',$actor);

@@ -45,6 +45,7 @@ assert.equal((await oldUb('warehouse-batch-receive',{id:b.id,expected_version:b.
 
 const transit=(await ub('warehouse-order&id='+id)).order;
 assert.equal(transit.status,'erenhot_dispatched');
+assert.equal((await oldUb('warehouse-gs-receive',{id,expected_status:transit.status,expected_version:transit.logistics.version,checked:true})).status,404,'GS receipt is scoped to the assigned branch');
 assert.equal(transit.contact.phone,'99112233');
 assert.equal(transit.contact.address,'Legacy appended address');
 assert.equal((await ub('warehouse-orders&status=waiting')).orders.find(o=>o.id===id).contact,undefined,'Transit contact only appears in detail');

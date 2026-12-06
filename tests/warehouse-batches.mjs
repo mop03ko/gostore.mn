@@ -152,4 +152,52 @@ assert.equal(adminReceived.status,'received');assert.equal(adminReceived.unsorte
 assert.ok(adminReceived.orders.every(o=>o.logistics.issues.length===0),'Admin records a full receipt');
 assert.deepEqual(adminReceived.scanned,[],'An admin receipt does not invent scanner records');
 assert.equal((await readAdminBatch()).status,409,'Each order is sorted individually after receiving');
+
+const gsIds=['GS-TEST-041','GS-TEST-042','GS-TEST-043','GS-TEST-044'];
+const gsAction='warehouse-gs-receive';
+const gsPayload=o=>({id:o.id,expected_status:o.status,expected_version:o.logistics.version,checked:true});
+const lookup=async id=>(await ub('warehouse-order&id='+id)).order;
+assert.equal((await lookup(gsIds[0])).can_receive_by_gs,false);
+assert.equal((await ub(gsAction,gsPayload(await lookup(gsIds[0])))).status,409,'An order still due in Erenhot cannot be received by GS');
+for(const gsId of gsIds){
+ await uploadReceipt(cn,gsId);
+ assert.equal((await cn('warehouse-order-update',{id:gsId,status:'erenhot',expected_status:'confirmed'})).status,200);
+ const order=(await cn('warehouse-order&id='+gsId)).order;
+ assert.equal((await cn('warehouse-measure',{id:gsId,expected_version:order.logistics.version,weight_kg:1,length_cm:10,width_cm:10,height_cm:10,pieces:2})).status,200);
+ await confirmCargo(cn,gsId);
+}
+const lone=await lookup(gsIds[0]);assert.equal(lone.can_receive_by_gs,true);
+assert.equal((await cn(gsAction,gsPayload(lone))).status,403);
+assert.equal((await ub(gsAction,{...gsPayload(lone),checked:false})).status,400);
+assert.equal((await ub(gsAction,{...gsPayload(lone),expected_version:lone.logistics.version+1})).status,409);
+const loneReceived=await ub(gsAction,{...gsPayload(lone),id:lone.id.toLowerCase()});
+assert.equal(loneReceived.status,200,JSON.stringify(loneReceived));assert.equal(loneReceived.order.status,'ulaanbaatar_unsorted');
+assert.equal(loneReceived.order.batch_id,undefined);assert.equal(loneReceived.order.can_receive_by_gs,false);
+assert.equal((await ub(gsAction,gsPayload(lone))).status,409,'Repeat receipt cannot duplicate the event');
+assert.equal((await lookup(lone.id)).history.filter(h=>h.status==='ulaanbaatar_unsorted').length,1);
+
+async function dispatchGsBatch(orderIds){
+ const draft=(await cn('warehouse-batch-create',{token:token(),order_ids:orderIds,note:''})).batch;
+ const scanned=await scanAll(cn,draft);
+ const sent=await cn('warehouse-batch-ship',{id:scanned.id,expected_version:scanned.version,checked:true});
+ assert.equal(sent.status,200,JSON.stringify(sent));return sent.batch;
+}
+let mixed=await dispatchGsBatch(gsIds.slice(1,3));
+const firstGsInBatch=await ub(gsAction,gsPayload(await lookup(gsIds[1])));
+assert.equal(firstGsInBatch.status,200,JSON.stringify(firstGsInBatch));
+assert.equal(firstGsInBatch.order.batch_id,mixed.id);
+assert.equal((await lookup(gsIds[2])).status,'erenhot_dispatched','GS receipt only receives the matched order');
+mixed=(await ub('warehouse-batch&id='+mixed.id)).batch;
+assert.deepEqual(mixed.scanned,[gsIds[1]]);
+assert.equal(mixed.status,'dispatched');
+const secondScan=await ub('warehouse-batch-scan',{id:mixed.id,expected_version:mixed.version,order_id:gsIds[2]});
+const mixedReceipt=await ub('warehouse-batch-receive',{id:mixed.id,expected_version:secondScan.batch.version});
+assert.equal(mixedReceipt.status,200,JSON.stringify(mixedReceipt));
+assert.equal(mixedReceipt.batch.status,'received');
+assert.equal((await lookup(gsIds[1])).history.filter(h=>h.status==='ulaanbaatar_unsorted').length,1);
+assert.equal((await lookup(gsIds[2])).status,'ulaanbaatar_unsorted');
+
+const singleBatch=await dispatchGsBatch(gsIds.slice(3));
+assert.equal((await ub(gsAction,gsPayload(await lookup(gsIds[3])))).status,200);
+assert.equal((await ub('warehouse-batch&id='+singleBatch.id)).batch.status,'received','Last GS receipt completes the batch');
 console.log('PASS: batch identity/membership, atomic rollback, locked manifests, roles, receive/sort, pickup/delivery completion, privacy, audit, idempotency, Chinese errors and CSRF.');
